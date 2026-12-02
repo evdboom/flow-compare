@@ -23,3 +23,5 @@ VS Code profile and may move if the extension is uninstalled or profiles change.
 
 See the [full documentation](https://github.com/evdboom/flow-compare#readme)
 for installation, flow documents, standalone CLI setup, and usage.
+
+The extension's integration tests require Node.js 22 or later.

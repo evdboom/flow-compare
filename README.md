@@ -12,7 +12,7 @@ opens side-by-side or inline diffs at the pinned commits.
 2. **Collect** a draft from the repo under review, in a VS Code terminal:
 
    ```
-   flow-compare collect --base master
+   flow-compare collect --base main
    ```
 
    This writes `.flow-compare/<branch>.flow.yaml` in the repo root, for the

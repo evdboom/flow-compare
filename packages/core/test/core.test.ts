@@ -225,7 +225,7 @@ describe("createDraftFlow", () => {
 
     const result = await createDraftFlow({ repoPath: join(r.dir, "src"), base: "main" });
 
-    expect(result.file).toBe(resolve(r.dir, ".flow-compare", "feature-x.flow.yaml"));
+    expect(result.file).toBe(resolve(r.run("rev-parse", "--show-toplevel"), ".flow-compare", "feature-x.flow.yaml"));
     expect(r.run("status", "--porcelain")).toBe("");
     const checked = await checkFlow(result.file);
     expect(checked.issues.map((i) => `${i.severity}:${i.code}`)).toEqual(["warning:draft"]);
@@ -254,7 +254,7 @@ describe("createDraftFlow", () => {
     const result = await createDraftFlow({ repoPath: r.dir, base: "main" });
 
     expect(result.doc.repos[0].head).toBe(sha);
-    expect(result.file).toBe(resolve(r.dir, ".flow-compare", `${sha.slice(0, 12)}.flow.yaml`));
+    expect(result.file).toBe(resolve(r.run("rev-parse", "--show-toplevel"), ".flow-compare", `${sha.slice(0, 12)}.flow.yaml`));
   });
 });
 

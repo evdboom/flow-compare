@@ -13,6 +13,10 @@ const usage = `Usage:
       Runs the MCP server on stdio.`;
 
 async function main(args: string[]): Promise<number> {
+  if (args.length === 1 && (args[0] === "-h" || args[0] === "--help")) {
+    process.stdout.write(usage + "\n");
+    return 0;
+  }
   const [command, ...rest] = args;
   const positional: string[] = [];
   const options = new Map<string, string>();

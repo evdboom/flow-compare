@@ -12,7 +12,7 @@ opens side-by-side or inline diffs at the pinned commits.
 2. **Collect** a draft from the repo under review, in a VS Code terminal:
 
    ```
-   flow-compare collect --base master
+   flow-compare collect --base main
    ```
 
    This writes `.flow-compare/<branch>.flow.yaml` in the repo root, for the
@@ -50,16 +50,38 @@ code --install-extension packages/vscode/flow-compare-vscode-0.1.0.vsix
 
 What comes along with the extension:
 
-- **CLI in VS Code terminals.** The extension adds a `flow-compare` shim to
-  `PATH` of terminals opened after activation; it runs with VS Code's own
-  runtime. Terminals that were already open get it after a relaunch (VS Code
-  marks them with a warning icon).
+- **CLI in VS Code terminals.** After the extension activates, open a new
+  integrated terminal and run `flow-compare --help`. The extension adds a
+  `flow-compare` shim to that terminal's `PATH`; it runs with VS Code's own
+  runtime. Relaunch existing terminals to pick up the change. The extension
+  does not change the system or user `PATH`, so a separate PowerShell window
+  will not find the command automatically.
 - **MCP server for VS Code agents.** The extension registers the
   *Flow Compare* MCP server; Copilot Chat in agent mode lists its tools
   without an `mcp.json` entry.
 
-For terminals outside VS Code and other agents, install the CLI globally
-(requires Node.js 20 and the build above):
+To use the installed extension's shim in standalone Windows PowerShell, first
+run this in a VS Code PowerShell terminal after the extension has activated:
+
+```powershell
+Get-Command flow-compare | Select-Object -ExpandProperty Source
+```
+
+In the standalone terminal, add the returned file's parent directory to the
+current session's `PATH` (replace the example with the directory you found):
+
+```powershell
+$env:PATH = "<shim-directory>;$env:PATH"
+flow-compare --help
+```
+
+This lasts only for that terminal session. To make it permanent, add the
+directory to your Windows user `PATH` and open a new terminal. The shim is
+profile-specific and is rewritten when the extension activates; its location
+may change if you switch VS Code profiles or uninstall the extension.
+
+Alternatively, for terminals outside VS Code and other agents, install the CLI
+globally from a built source checkout (requires Node.js 20 and the build above):
 
 ```
 npm install -g ./packages/cli

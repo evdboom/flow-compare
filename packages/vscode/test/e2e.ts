@@ -79,4 +79,11 @@ tours:
       ? execFileSync("cmd.exe", ["/d", "/c", join(bin, "flow-compare.cmd"), "validate", flowFile], { encoding: "utf8" })
       : execFileSync(join(bin, "flow-compare"), ["validate", flowFile], { encoding: "utf8" });
   assert.match(output, /^valid: 2 files, 2 hunks, 2 nodes, 1 edges, 1 tours$/m);
+  for (const flag of ["-h", "--help"]) {
+    const help =
+      process.platform === "win32"
+        ? execFileSync("cmd.exe", ["/d", "/c", join(bin, "flow-compare.cmd"), flag], { encoding: "utf8" })
+        : execFileSync(join(bin, "flow-compare"), [flag], { encoding: "utf8" });
+    assert.match(help, /^Usage:\s*\n\s+flow-compare collect/m);
+  }
 }

@@ -1,5 +1,7 @@
 **
 !dist/**
 !media/icon.svg
+!media/marketplace-icon.png
 !package.json
 !LICENSE
+!README.md

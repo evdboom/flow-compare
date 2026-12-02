@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 function repo() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "flow-compare-")));
+  const dir = mkdtempSync(join(tmpdir(), "flow-compare-"));
   dirs.push(dir);
   const run = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
   run("init", "-q", "-b", "main");
@@ -225,7 +225,7 @@ describe("createDraftFlow", () => {
 
     const result = await createDraftFlow({ repoPath: join(r.dir, "src"), base: "main" });
 
-    expect(result.file).toBe(resolve(r.dir, ".flow-compare", "feature-x.flow.yaml"));
+    expect(result.file).toBe(resolve(r.run("rev-parse", "--show-toplevel"), ".flow-compare", "feature-x.flow.yaml"));
     expect(r.run("status", "--porcelain")).toBe("");
     const checked = await checkFlow(result.file);
     expect(checked.issues.map((i) => `${i.severity}:${i.code}`)).toEqual(["warning:draft"]);
@@ -254,7 +254,7 @@ describe("createDraftFlow", () => {
     const result = await createDraftFlow({ repoPath: r.dir, base: "main" });
 
     expect(result.doc.repos[0].head).toBe(sha);
-    expect(result.file).toBe(resolve(r.dir, ".flow-compare", `${sha.slice(0, 12)}.flow.yaml`));
+    expect(result.file).toBe(resolve(r.run("rev-parse", "--show-toplevel"), ".flow-compare", `${sha.slice(0, 12)}.flow.yaml`));
   });
 });
 

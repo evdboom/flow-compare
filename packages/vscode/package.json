@@ -10,6 +10,7 @@
   },
   "private": true,
   "license": "MIT",
+  "icon": "media/marketplace-icon.png",
   "engines": {
     "vscode": "^1.101.0"
   },

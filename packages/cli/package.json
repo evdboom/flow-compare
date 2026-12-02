@@ -1,0 +1,17 @@
+{
+  "name": "@flow-compare/cli",
+  "version": "0.1.0",
+  "private": true,
+  "bin": {
+    "flow-compare": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "esbuild src/cli.ts --bundle --platform=node --target=node20 --format=cjs --loader:.md=text --banner:js=\"#!/usr/bin/env node\" --outfile=dist/cli.js"
+  },
+  "devDependencies": {
+    "@flow-compare/core": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "yaml": "^2.6.0",
+    "zod": "^3.25.0"
+  }
+}

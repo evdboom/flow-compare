@@ -1,0 +1,5 @@
+**
+!dist/**
+!media/icon.svg
+!package.json
+!LICENSE

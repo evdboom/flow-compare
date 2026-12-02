@@ -1,0 +1,95 @@
+import { randomBytes } from "node:crypto";
+import * as vscode from "vscode";
+import type { FlowSession } from "./session";
+
+export interface GraphState {
+  title: string;
+  multiRepo: boolean;
+  nodes: { id: string; repo: string; label: string; file: string; remark: string; viewed: boolean }[];
+  edges: { from: string; to: string; kind: string; remark: string }[];
+  tours: { id: string; title: string; steps: string[] }[];
+  current?: { tourId: string; index: number };
+}
+
+export type GraphMessage = { type: "ready" } | { type: "open"; id: string; tourId?: string };
+
+export class GraphPanel implements vscode.Disposable {
+  private panel: vscode.WebviewPanel | undefined;
+  private readonly subscription: vscode.Disposable;
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly session: FlowSession,
+    private readonly open: (id: string, tourId: string | undefined) => void,
+  ) {
+    this.subscription = session.onDidChange(() => this.post());
+  }
+
+  show(): void {
+    if (this.panel) {
+      this.panel.reveal(vscode.ViewColumn.Two, true);
+      return;
+    }
+    const dist = vscode.Uri.joinPath(this.extensionUri, "dist");
+    this.panel = vscode.window.createWebviewPanel("flowCompare.graph", "Flow graph", { viewColumn: vscode.ViewColumn.Two, preserveFocus: true }, {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [dist],
+    });
+    const nonce = randomBytes(16).toString("base64");
+    const script = this.panel.webview.asWebviewUri(vscode.Uri.joinPath(dist, "graph.js"));
+    this.panel.webview.html = `<!DOCTYPE html>
+<html><head><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}' ${this.panel.webview.cspSource}; script-src 'nonce-${nonce}';">
+<style nonce="${nonce}">
+  body { margin: 0; padding: 0; height: 100vh; display: flex; flex-direction: column; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
+  header { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--vscode-panel-border); }
+  header h1 { font-size: 1em; margin: 0; flex: 1; }
+  select, button { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border); padding: 2px 4px; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #graph { flex: 1; }
+  #details { width: 32%; min-width: 220px; overflow: auto; padding: 8px; border-left: 1px solid var(--vscode-panel-border); white-space: pre-wrap; }
+  #details h2 { font-size: 1em; margin: 0 0 4px; }
+  #details .file { opacity: .7; word-break: break-all; }
+  #details .edge { margin-top: 8px; }
+  #details .kind { font-style: italic; opacity: .8; }
+</style></head>
+<body>
+<header><h1 id="title"></h1><select id="tour"></select><button id="layout" title="Toggle layout direction">⇅</button></header>
+<main><div id="graph"></div><div id="details">Click a node to open its diff. Hover an edge to read its remark.</div></main>
+<script nonce="${nonce}" src="${script}"></script>
+</body></html>`;
+    this.panel.webview.onDidReceiveMessage((message: GraphMessage) => {
+      if (message.type === "ready") this.post();
+      else if (message.type === "open" && typeof message.id === "string" && this.session.node(message.id)) this.open(message.id, message.tourId);
+    });
+    this.panel.onDidDispose(() => (this.panel = undefined));
+  }
+
+  private post(): void {
+    const flow = this.session.flow;
+    if (!this.panel || !flow) return;
+    const { doc } = flow;
+    const state: GraphState = {
+      title: doc.title,
+      multiRepo: doc.repos.length > 1,
+      nodes: doc.nodes.map((n) => ({
+        id: n.id,
+        repo: n.repo,
+        label: n.label ?? n.file.split("/").pop()!,
+        file: `${n.repo}:${n.file}`,
+        remark: n.remark,
+        viewed: this.session.isViewed(n),
+      })),
+      edges: doc.edges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, remark: e.remark })),
+      tours: doc.tours.map((t) => ({ id: t.id, title: t.title, steps: t.steps })),
+      current: this.session.position,
+    };
+    void this.panel.webview.postMessage(state);
+  }
+
+  dispose(): void {
+    this.subscription.dispose();
+    this.panel?.dispose();
+  }
+}

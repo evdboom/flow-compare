@@ -1,0 +1,304 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { stringify } from "yaml";
+import { checkFlow, collectChanges, createDraftFlow, loadFlow, validateFlow, type ChangedFile, type FlowDocument } from "../src";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function repo() {
+  const dir = mkdtempSync(join(tmpdir(), "flow-compare-"));
+  dirs.push(dir);
+  const run = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  run("init", "-q", "-b", "main");
+  run("config", "user.email", "t@example.com");
+  run("config", "user.name", "t");
+  run("config", "core.autocrlf", "false");
+  const write = (path: string, content: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  };
+  const commit = (message: string) => {
+    run("add", "-A");
+    run("commit", "-q", "-m", message);
+    return run("rev-parse", "HEAD");
+  };
+  return { dir, run, write, commit };
+}
+
+const lines = (count: number, prefix = "line") => Array.from({ length: count }, (_, i) => `${prefix} ${i + 1}`).join("\n") + "\n";
+
+describe("collectChanges", () => {
+  it("reports added, deleted, modified and renamed files against the merge base", async () => {
+    const r = repo();
+    r.write("keep.txt", lines(30));
+    r.write("gone.txt", "bye\n");
+    r.write("old name.txt", lines(20, "same"));
+    r.commit("base");
+    r.run("checkout", "-q", "-b", "feature");
+    r.write("keep.txt", lines(30).replace("line 2\n", "changed 2\n").replace("line 25\n", "changed 25\n"));
+    r.write("new.txt", "hi\n");
+    rmSync(join(r.dir, "gone.txt"));
+    r.run("mv", "old name.txt", "new name.txt");
+    const head = r.commit("feature");
+    r.run("checkout", "-q", "main");
+    r.write("main-only.txt", "x\n");
+    r.commit("main moves on");
+
+    const changes = await collectChanges(r.dir, "main", "feature");
+
+    expect(changes.headSha).toBe(head);
+    const byPath = Object.fromEntries(changes.files.map((f) => [f.path, f]));
+    expect(Object.keys(byPath).sort()).toEqual(["gone.txt", "keep.txt", "new name.txt", "new.txt"]);
+    expect(byPath["gone.txt"].status).toBe("deleted");
+    expect(byPath["new.txt"].status).toBe("added");
+    expect(byPath["new name.txt"]).toMatchObject({ status: "renamed", oldPath: "old name.txt", hunks: [] });
+    expect(byPath["keep.txt"].hunks).toHaveLength(2);
+    expect(byPath["keep.txt"].hunks[1]).toMatchObject({ newStart: 22, added: 1, removed: 1 });
+  });
+
+  it("keeps hunk ids when only line numbers shift and changes them when content changes", async () => {
+    const r = repo();
+    r.write("a.txt", lines(40));
+    r.commit("base");
+    r.run("checkout", "-q", "-b", "feature");
+    r.write("a.txt", lines(40).replace("line 30\n", "changed 30\n"));
+    r.commit("one");
+    const first = (await collectChanges(r.dir, "main", "feature")).files[0].hunks[0];
+
+    r.write("a.txt", "inserted\n" + lines(40).replace("line 30\n", "changed 30\n"));
+    r.commit("shift");
+    const shifted = (await collectChanges(r.dir, "main", "feature")).files[0].hunks;
+    expect(shifted.map((h) => h.id)).toContain(first.id);
+    expect(shifted.find((h) => h.id === first.id)!.newStart).toBe(first.newStart + 1);
+
+    r.write("a.txt", "inserted\n" + lines(40).replace("line 30\n", "changed again 30\n"));
+    r.commit("edit");
+    const edited = (await collectChanges(r.dir, "main", "feature")).files[0].hunks;
+    expect(edited.map((h) => h.id)).not.toContain(first.id);
+  });
+
+  it("gives identical hunks in one file distinct ids", async () => {
+    const r = repo();
+    r.write("a.txt", lines(10, "x") + lines(10, "y"));
+    r.commit("base");
+    r.run("checkout", "-q", "-b", "feature");
+    r.write("a.txt", "dup\n" + lines(10, "x") + "dup\n" + lines(10, "y"));
+    r.commit("dups");
+    const hunks = (await collectChanges(r.dir, "main", "feature")).files[0].hunks;
+    expect(hunks).toHaveLength(2);
+    expect(hunks[1].id).toBe(`${hunks[0].id}-2`);
+  });
+
+  it("ignores user diff configuration, so hunks match across machines", async () => {
+    const r = repo();
+    r.write("a.txt", lines(40));
+    r.write("doc.bin", "plain\n");
+    r.commit("base");
+    r.run("checkout", "-q", "-b", "feature");
+    r.write("a.txt", lines(40).replace("line 10\n", "changed 10\n").replace("line 20\n", "changed 20\n"));
+    r.write("doc.bin", "plain changed\n");
+    r.commit("feature");
+    const marker = join(r.dir, "textconv-ran");
+    r.write(".git/info/attributes", "*.bin diff=conv\n");
+    r.run("config", "diff.conv.textconv", `node -e "require('fs').writeFileSync(process.argv[1],'');process.stdout.write('converted')" ${JSON.stringify(marker)}`);
+    r.run("config", "diff.interHunkContext", "10");
+    r.run("config", "diff.algorithm", "patience");
+
+    const files = (await collectChanges(r.dir, "main", "feature")).files;
+
+    expect(files.find((f) => f.path === "a.txt")!.hunks).toHaveLength(2);
+    expect(files.find((f) => f.path === "doc.bin")!.hunks).toHaveLength(1);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("rejects refs that look like options", async () => {
+    const r = repo();
+    r.write("a.txt", "a\n");
+    r.commit("base");
+    await expect(collectChanges(r.dir, "--output=x", "main")).rejects.toThrow("Invalid git ref '--output=x'");
+  });
+});
+
+describe("validateFlow", () => {
+  const files: ChangedFile[] = [
+    {
+      path: "Api/Controller.cs",
+      status: "modified",
+      binary: false,
+      hunks: [
+        { id: "h1", header: "@@ -1 +1 @@", oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, added: 1, removed: 1 },
+        { id: "h2", header: "@@ -9 +9 @@", oldStart: 9, oldLines: 1, newStart: 9, newLines: 1, added: 1, removed: 1 },
+      ],
+    },
+    { path: "Server/Logic.cs", status: "added", binary: false, hunks: [] },
+  ];
+  const changes = new Map([["app", files]]);
+  const sha = "a".repeat(40);
+  const doc = (overrides: Partial<FlowDocument>): FlowDocument => ({
+    version: 1,
+    title: "t",
+    status: "curated",
+    repos: [{ id: "app", path: ".", base: "main", head: "feature", baseSha: sha, headSha: sha }],
+    nodes: [
+      { id: "ctrl", repo: "app", file: "Api/Controller.cs", hunks: ["h1"], remark: "entry" },
+      { id: "logic", repo: "app", file: "Server/Logic.cs", remark: "logic" },
+    ],
+    edges: [{ from: "ctrl", to: "logic", kind: "calls", remark: "calls Bereken" }],
+    tours: [{ id: "ui-to-db", title: "UI to DB", steps: ["ctrl", "logic"] }],
+    ignored: [{ repo: "app", file: "Api/Controller.cs", hunks: ["h2"], reason: "formatting" }],
+    ...overrides,
+  });
+  const codes = (d: FlowDocument) => validateFlow(d, changes).map((i) => `${i.severity}:${i.code}`);
+
+  it("accepts a complete flow", () => {
+    expect(validateFlow(doc({}), changes)).toEqual([]);
+  });
+
+  it("reports hunks that no node or ignored entry covers", () => {
+    const issues = validateFlow(doc({ ignored: [] }), changes);
+    expect(issues).toEqual([
+      { severity: "error", code: "uncovered", message: "Change app:Api/Controller.cs @@ -9 +9 @@ is not part of any node or ignored entry" },
+    ]);
+  });
+
+  it("covers every hunk of a file when a node has no hunk list", () => {
+    const d = doc({ nodes: [{ id: "ctrl", repo: "app", file: "Api/Controller.cs", remark: "all" }, doc({}).nodes[1]], ignored: [] });
+    expect(codes(d)).toEqual([]);
+  });
+
+  it("reports unknown repos, unchanged files and unknown hunks", () => {
+    const d = doc({
+      nodes: [
+        ...doc({}).nodes,
+        { id: "x", repo: "other", file: "a.cs", remark: "r" },
+        { id: "y", repo: "app", file: "Unchanged.cs", remark: "r" },
+        { id: "z", repo: "app", file: "Api/Controller.cs", hunks: ["nope"], remark: "r" },
+      ],
+      tours: [{ id: "all", title: "all", steps: ["ctrl", "logic", "x", "y", "z"] }],
+    });
+    expect(codes(d)).toEqual(["error:unknown-repo", "error:file-not-changed", "error:unknown-hunk"]);
+  });
+
+  it("reports duplicate ids, dangling and self edges, and unknown tour steps", () => {
+    const d = doc({
+      nodes: [...doc({}).nodes, { id: "logic", repo: "app", file: "Server/Logic.cs", remark: "again" }],
+      edges: [
+        { from: "ctrl", to: "missing", kind: "calls", remark: "r" },
+        { from: "ctrl", to: "ctrl", kind: "uses", remark: "r" },
+      ],
+      tours: [{ id: "t", title: "t", steps: ["ctrl", "logic", "ghost"] }],
+    });
+    expect(codes(d)).toEqual(["error:duplicate-id", "error:unknown-node", "error:self-edge", "error:unknown-node"]);
+  });
+
+  it("warns about nodes outside every tour only when tours exist", () => {
+    expect(codes(doc({ tours: [{ id: "t", title: "t", steps: ["ctrl"] }] }))).toEqual(["warning:not-in-tour"]);
+    expect(codes(doc({ tours: [] }))).toEqual([]);
+  });
+
+  it("warns that a draft still needs curation", () => {
+    expect(codes(doc({ status: "draft" }))).toEqual(["warning:draft"]);
+  });
+});
+
+describe("createDraftFlow", () => {
+  function featureRepo(branch: string) {
+    const r = repo();
+    r.write("src/a b.txt", lines(5));
+    r.write("src/a-b.txt", lines(5));
+    r.commit("base");
+    r.run("checkout", "-q", "-b", branch);
+    r.write("src/a b.txt", lines(5).replace("line 2\n", "changed\n"));
+    r.write("src/a-b.txt", lines(5).replace("line 4\n", "changed\n"));
+    r.commit("feature");
+    return r;
+  }
+
+  it("writes a complete draft for the current branch into a self-ignored .flow-compare folder", async () => {
+    const r = featureRepo("feature/x");
+
+    const result = await createDraftFlow({ repoPath: join(r.dir, "src"), base: "main" });
+
+    expect(result.file).toBe(resolve(r.dir, ".flow-compare", "feature-x.flow.yaml"));
+    expect(r.run("status", "--porcelain")).toBe("");
+    const checked = await checkFlow(result.file);
+    expect(checked.issues.map((i) => `${i.severity}:${i.code}`)).toEqual(["warning:draft"]);
+    expect(checked.doc.repos[0]).toMatchObject({ path: "..", base: "main", head: "feature/x" });
+    expect(checked.doc.nodes.map((n) => n.file)).toEqual(["src/a b.txt", "src/a-b.txt"]);
+    expect(new Set(checked.doc.nodes.map((n) => n.id)).size).toBe(2);
+  });
+
+  it("refuses to overwrite an existing flow unless forced", async () => {
+    const r = featureRepo("feature");
+    const first = await createDraftFlow({ repoPath: r.dir, base: "main", head: "feature" });
+    writeFileSync(first.file, "curated by hand\n");
+
+    await expect(createDraftFlow({ repoPath: r.dir, base: "main", head: "feature" })).rejects.toThrow("already exists");
+    expect(readFileSync(first.file, "utf8")).toBe("curated by hand\n");
+
+    await createDraftFlow({ repoPath: r.dir, base: "main", head: "feature", force: true });
+    expect(readFileSync(first.file, "utf8")).toContain("status: draft");
+  });
+
+  it("pins the commit as head when HEAD is detached", async () => {
+    const r = featureRepo("feature");
+    const sha = r.run("rev-parse", "HEAD");
+    r.run("checkout", "-q", "--detach");
+
+    const result = await createDraftFlow({ repoPath: r.dir, base: "main" });
+
+    expect(result.doc.repos[0].head).toBe(sha);
+    expect(result.file).toBe(resolve(r.dir, ".flow-compare", `${sha.slice(0, 12)}.flow.yaml`));
+  });
+});
+
+describe("checkFlow", () => {
+  async function setup() {
+    const r = repo();
+    r.write("a.txt", lines(5));
+    const base = r.commit("base");
+    r.run("checkout", "-q", "-b", "feature");
+    r.write("a.txt", lines(5).replace("line 3\n", "changed\n"));
+    const head = r.commit("feature");
+    const file = join(r.dir, "review.flow.yaml");
+    const flow = {
+      version: 1,
+      title: "t",
+      status: "curated",
+      repos: [{ id: "app", path: ".", base: "main", head: "feature", baseSha: base, headSha: head }],
+      nodes: [{ id: "a", repo: "app", file: "a.txt", remark: "changes line 3" }],
+    };
+    writeFileSync(file, stringify(flow));
+    return { r, file, flow };
+  }
+
+  it("validates a flow at its pinned SHAs", async () => {
+    const { file } = await setup();
+    const checked = await checkFlow(file);
+    expect(checked.issues).toEqual([]);
+    expect(checked.changes.get("app")!.map((f) => f.path)).toEqual(["a.txt"]);
+  });
+
+  it("warns when the head branch moved, but keeps validating the pinned diff", async () => {
+    const { r, file } = await setup();
+    r.write("b.txt", "later\n");
+    r.commit("later");
+    const checked = await checkFlow(file);
+    expect(checked.issues).toHaveLength(1);
+    expect(checked.issues[0]).toMatchObject({ severity: "warning", code: "stale" });
+    expect(checked.changes.get("app")!.map((f) => f.path)).toEqual(["a.txt"]);
+  });
+
+  it("rejects documents that do not match the schema, with the failing path", async () => {
+    const { r, flow } = await setup();
+    const file = join(r.dir, "bad.flow.yaml");
+    writeFileSync(file, stringify({ ...flow, nodes: [{ id: "a", repo: "app", file: "../outside.txt", remark: "r" }] }));
+    await expect(loadFlow(file)).rejects.toThrow("nodes.0.file: must be a repository-relative path");
+  });
+});

@@ -33,7 +33,7 @@ VS Code agents can use the **Flow Compare** MCP server without a manual `mcp.jso
 
 ### Build and install from source
 
-Building from source requires Node.js 20 or later, npm and Git. From a clone of this repository:
+Building from source requires Node.js 22 or later, npm and Git. From a clone of this repository:
 
 ```powershell
 npm ci

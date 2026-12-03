@@ -14,8 +14,9 @@ The extension includes a CLI, an MCP server and the bundled [flow-compare skill]
 
 You need VS Code 1.101 or later and Git. The installed extension uses VS Code's runtime for its CLI and MCP server; a separate Node.js installation is not required.
 
-1. Download the `.vsix` from the [latest extension download](https://github.com/evdboom/flow-compare/releases/latest).
-2. In VS Code, run **Extensions: Install from VSIX...** from the Command Palette and select that file. Alternatively:
+1. Install the extension directly from Extensions in VS Code.
+2. Download the `.vsix` from the [latest extension download](https://github.com/evdboom/flow-compare/releases/latest) to install manually.
+   1. In VS Code, run **Extensions: Install from VSIX...** from the Command Palette and select that file. Alternatively:
 
    ```powershell
    code --install-extension "<path-to-downloaded.vsix>"
@@ -63,6 +64,7 @@ Existing personal or workspace copies are optional and can produce duplicate or 
    ```powershell
    flow-compare collect --base main
    ```
+   Or ask an agent to perform the collection with the `create-draft-flow` tool call.
 
    Replace `main` with your target branch. By default, the current branch is the head and the output is `.flow-compare/<branch>.flow.yaml` at the repository root. Branch names are sanitized for filenames. The folder contains a `.gitignore` so the review document stays out of the branch's diff.
 

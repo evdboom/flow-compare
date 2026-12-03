@@ -79,6 +79,7 @@ export class FlowSession implements vscode.Disposable {
 
   reviewState(node: FlowNode, tourId?: string): ReviewState {
     const fingerprint = this.fingerprint(node);
+    if (fingerprint === undefined) return "Not reviewed";
     const records = this.reviews().filter((r) => r.fingerprint === fingerprint);
     if (records.some((r) => r.tourId === tourId)) return "Reviewed here";
     return records.length > 0 || this.previouslyViewed(node) ? "Reviewed elsewhere" : "Not reviewed";
@@ -86,6 +87,7 @@ export class FlowSession implements vscode.Disposable {
 
   reviewedIn(node: FlowNode): string[] {
     const fingerprint = this.fingerprint(node);
+    if (fingerprint === undefined) return [];
     const titles = this.reviews().filter((r) => r.fingerprint === fingerprint).map((r) =>
       this.flow?.doc.tours.find((t) => t.id === r.tourId)?.title ?? r.title,
     );
@@ -96,11 +98,10 @@ export class FlowSession implements vscode.Disposable {
   async setReviewed(node: FlowNode, reviewed: boolean, tourId?: string): Promise<void> {
     const tour = this.flow?.doc.tours.find((t) => t.id === tourId);
     if (tourId !== undefined && !tour?.steps.includes(node.id)) throw new Error("The node is not part of this tour.");
-    const change = this.change(node.repo, node.file, node.hunks);
-    if (!change || node.hunks?.some((id) => !change.hunks.some((h) => h.id === id))) {
+    const fingerprint = this.fingerprint(node);
+    if (fingerprint === undefined) {
       throw new Error("The node's changes are missing at the pinned commits. Validate the flow before reviewing.");
     }
-    const fingerprint = this.fingerprint(node);
     const others = this.reviews().filter((r) => r.fingerprint !== fingerprint || r.tourId !== tourId);
     const record: ReviewRecord = { fingerprint, tourId, title: tour?.title ?? "Outside tours" };
     await this.state.update(this.stateKey(), reviewed ? [...others, record] : others);
@@ -108,11 +109,10 @@ export class FlowSession implements vscode.Disposable {
   }
 
   /** Match the same changed content across nodes, without sharing different hunk selections. */
-  private fingerprint(node: FlowNode): string {
+  private fingerprint(node: FlowNode): string | undefined {
     const change = this.change(node.repo, node.file, node.hunks);
-    const content = change && !node.hunks?.some((id) => !change.hunks.some((h) => h.id === id))
-      ? `${change.file.status}:${change.file.oldPath ?? ""}|${change.hunks.map((h) => h.id).sort().join(",")}`
-      : "missing";
+    if (!change || node.hunks?.some((id) => !change.hunks.some((h) => h.id === id))) return undefined;
+    const content = `${change.file.status}:${change.file.oldPath ?? ""}|${change.hunks.map((h) => h.id).sort().join(",")}`;
     return `${node.repo}|${node.file}|${content}`;
   }
 

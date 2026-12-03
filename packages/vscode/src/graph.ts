@@ -13,6 +13,33 @@ export interface GraphState {
 
 export type GraphMessage = { type: "ready" } | { type: "open"; id: string; tourId?: string };
 
+export function graphState(session: FlowSession): GraphState | undefined {
+  const flow = session.flow;
+  if (!flow) return undefined;
+  const { doc } = flow;
+  return {
+    title: doc.title,
+    multiRepo: doc.repos.length > 1,
+    nodes: doc.nodes.map((n) => {
+      const reviewStates: Record<string, ReviewState> = Object.create(null);
+      reviewStates[""] = session.reviewState(n);
+      for (const tour of doc.tours) reviewStates[tour.id] = session.reviewState(n, tour.id);
+      return {
+        id: n.id,
+        repo: n.repo,
+        label: n.label ?? n.file.split("/").pop()!,
+        file: `${n.repo}:${n.file}`,
+        remark: n.remark,
+        reviewStates,
+        reviewedIn: session.reviewedIn(n),
+      };
+    }),
+    edges: doc.edges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, remark: e.remark })),
+    tours: doc.tours.map((t) => ({ id: t.id, title: t.title, steps: t.steps })),
+    current: session.position,
+  };
+}
+
 export class GraphPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private readonly subscription: vscode.Disposable;
@@ -67,31 +94,9 @@ export class GraphPanel implements vscode.Disposable {
   }
 
   private post(): void {
-    const flow = this.session.flow;
-    if (!this.panel || !flow) return;
-    const { doc } = flow;
-    const state: GraphState = {
-      title: doc.title,
-      multiRepo: doc.repos.length > 1,
-      nodes: doc.nodes.map((n) => {
-        const reviewStates: Record<string, ReviewState> = Object.create(null);
-        reviewStates[""] = this.session.reviewState(n);
-        for (const tour of doc.tours) reviewStates[tour.id] = this.session.reviewState(n, tour.id);
-        return {
-          id: n.id,
-          repo: n.repo,
-          label: n.label ?? n.file.split("/").pop()!,
-          file: `${n.repo}:${n.file}`,
-          remark: n.remark,
-          reviewStates,
-          reviewedIn: this.session.reviewedIn(n),
-        };
-      }),
-      edges: doc.edges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, remark: e.remark })),
-      tours: doc.tours.map((t) => ({ id: t.id, title: t.title, steps: t.steps })),
-      current: this.session.position,
-    };
-    void this.panel.webview.postMessage(state);
+    if (!this.panel) return;
+    const state = graphState(this.session);
+    if (state) void this.panel.webview.postMessage(state);
   }
 
   dispose(): void {

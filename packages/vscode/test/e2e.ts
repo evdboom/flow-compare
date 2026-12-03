@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { HunkDecorations, openNode } from "../src/diff";
+import { graphState } from "../src/graph";
 import { FlowSession } from "../src/session";
 import { FlowTree } from "../src/tree";
 
@@ -106,6 +107,62 @@ async function testReviewStates(file: string, otherFile: string): Promise<void> 
   } finally {
     session.dispose();
     reopened.dispose();
+  }
+}
+
+async function testInvalidReviewSelection(file: string): Promise<void> {
+  const state = new MemoryState();
+  const session = new FlowSession(state);
+  try {
+    await session.load(file);
+    const node = session.node("logic");
+    assert.ok(node);
+    const change = session.change(node.repo, node.file, undefined);
+    assert.ok(change);
+    const hunk = change.hunks[0].id;
+    node.hunks = [hunk];
+    await session.setReviewed(node, true, "ui-to-db");
+    assert.equal(session.reviewState(node, "ui-to-db"), "Reviewed here");
+    node.hunks.push("stale-hunk");
+    assert.equal(session.reviewState(node, "ui-to-db"), "Not reviewed");
+    assert.deepEqual(session.reviewedIn(node), []);
+    const tree = new FlowTree(session);
+    const step = tree.step("ui-to-db", 1);
+    const tour = step && tree.getParent(step);
+    assert.ok(tour);
+    assert.equal(tree.getTreeItem(tour).description, "0/2 reviewed here");
+    await assert.rejects(session.setReviewed(node, true, "ui-to-db"), /changes are missing/);
+
+    await state.update(`flowCompare.viewed:${session.flow!.file}`, [`${node.id}|${node.repo}|${node.file}|${hunk}`]);
+    assert.equal(session.reviewState(node, "ui-to-db"), "Not reviewed", "legacy records must not complete an invalid selection");
+    assert.deepEqual(session.reviewedIn(node), [], "invalid selections must not inherit legacy review origins");
+    node.hunks = [hunk];
+    assert.equal(session.reviewState(node, "ui-to-db"), "Reviewed here", "valid selections retain their review");
+    console.log("Invalid review selection tests passed.");
+  } finally {
+    session.dispose();
+  }
+}
+
+async function testPrototypeTourId(file: string): Promise<void> {
+  const session = new FlowSession(new MemoryState());
+  try {
+    await session.load(file);
+    const node = session.node("logic");
+    assert.ok(node && session.flow);
+    session.flow.doc.tours.push({ id: "__proto__", title: "Prototype tour", steps: [node.id] });
+    await session.setReviewed(node, true, "__proto__");
+    const state = graphState(session);
+    assert.ok(state);
+    const serialized = structuredClone(state);
+    const graphNode = serialized.nodes.find((n) => n.id === node.id);
+    assert.ok(graphNode);
+    assert.equal(graphNode.reviewStates.__proto__, "Reviewed here", "schema-valid tour IDs survive graph serialization");
+    assert.equal(graphNode.reviewStates["ui-to-db"], "Reviewed elsewhere");
+    assert.deepEqual(graphNode.reviewedIn, ["Prototype tour"]);
+    console.log("Prototype tour ID tests passed.");
+  } finally {
+    session.dispose();
   }
 }
 
@@ -218,6 +275,8 @@ tours:
   const otherFlowFile = join(dir, "other.flow.yaml");
   writeFileSync(otherFlowFile, readFileSync(flowFile, "utf8"));
   await testReviewStates(flowFile, otherFlowFile);
+  await testInvalidReviewSelection(flowFile);
+  await testPrototypeTourId(flowFile);
 
   await vscode.commands.executeCommand("flowCompare.openFlow", vscode.Uri.file(flowFile));
   await vscode.commands.executeCommand("flowCompare.next");

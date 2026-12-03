@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
-import type { FlowSession } from "./session";
+import type { FlowSession, ReviewState } from "./session";
 
 export interface GraphState {
   title: string;
   multiRepo: boolean;
-  nodes: { id: string; repo: string; label: string; file: string; remark: string; viewed: boolean }[];
+  nodes: { id: string; repo: string; label: string; file: string; remark: string; reviewStates: Record<string, ReviewState>; reviewedIn: string[] }[];
   edges: { from: string; to: string; kind: string; remark: string }[];
   tours: { id: string; title: string; steps: string[] }[];
   current?: { tourId: string; index: number };
@@ -73,14 +73,19 @@ export class GraphPanel implements vscode.Disposable {
     const state: GraphState = {
       title: doc.title,
       multiRepo: doc.repos.length > 1,
-      nodes: doc.nodes.map((n) => ({
-        id: n.id,
-        repo: n.repo,
-        label: n.label ?? n.file.split("/").pop()!,
-        file: `${n.repo}:${n.file}`,
-        remark: n.remark,
-        viewed: this.session.isViewed(n),
-      })),
+      nodes: doc.nodes.map((n) => {
+        const reviewStates: Record<string, ReviewState> = { "": this.session.reviewState(n) };
+        for (const tour of doc.tours) reviewStates[tour.id] = this.session.reviewState(n, tour.id);
+        return {
+          id: n.id,
+          repo: n.repo,
+          label: n.label ?? n.file.split("/").pop()!,
+          file: `${n.repo}:${n.file}`,
+          remark: n.remark,
+          reviewStates,
+          reviewedIn: this.session.reviewedIn(n),
+        };
+      }),
       edges: doc.edges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, remark: e.remark })),
       tours: doc.tours.map((t) => ({ id: t.id, title: t.title, steps: t.steps })),
       current: this.session.position,

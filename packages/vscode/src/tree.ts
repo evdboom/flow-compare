@@ -4,7 +4,7 @@ import type { FlowNode, FlowTour, Issue } from "@flow-compare/core";
 import { nodeHover } from "./diff";
 import type { FlowSession } from "./session";
 
-type Item =
+export type Item =
   | { kind: "tour"; tour: FlowTour }
   | { kind: "step"; tour: FlowTour; index: number; node: FlowNode }
   | { kind: "group"; id: "loose" | "ignored" | "issues"; label: string }
@@ -41,6 +41,9 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
     const flow = this.session.flow;
     if (!flow) return [];
     const { doc, issues } = flow;
+    const ignored = doc.ignored
+      .map((entry, index) => ({ entry, index }))
+      .filter(({ entry }) => !doc.nodes.some((node) => node.repo === entry.repo && node.file === entry.file));
     if (!parent) {
       const roots: Item[] = [];
       if (issues.length > 0) roots.push(this.item("group:issues", () => ({ kind: "group", id: "issues", label: `Problems (${issues.length})` })));
@@ -51,7 +54,7 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
         const label = doc.tours.length > 0 ? `Not in a tour (${loose.length})` : `Nodes (${loose.length})`;
         roots.push(this.item("group:loose", () => ({ kind: "group", id: "loose", label })));
       }
-      if (doc.ignored.length > 0) roots.push(this.item("group:ignored", () => ({ kind: "group", id: "ignored", label: `Ignored (${doc.ignored.length})` })));
+      if (ignored.length > 0) roots.push(this.item("group:ignored", () => ({ kind: "group", id: "ignored", label: `Ignored (${ignored.length})` })));
       return roots;
     }
     switch (parent.kind) {
@@ -59,7 +62,7 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
         return parent.tour.steps.map((_, i) => this.step(parent.tour.id, i)).filter((s): s is Item => !!s);
       case "group":
         if (parent.id === "issues") return issues.map((issue, i) => this.item(`issue:${i}`, () => ({ kind: "issue", issue })));
-        if (parent.id === "ignored") return doc.ignored.map((_, index) => this.item(`ignored:${index}`, () => ({ kind: "ignored", index })));
+        if (parent.id === "ignored") return ignored.map(({ index }) => this.item(`ignored:${index}`, () => ({ kind: "ignored", index })));
         {
           const inTour = new Set(doc.tours.flatMap((t) => t.steps));
           return doc.nodes.filter((n) => !inTour.has(n.id)).map((node) => this.item(`node:${node.id}`, () => ({ kind: "node", node })));
@@ -79,11 +82,11 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
         const t = new vscode.TreeItem(item.tour.title, vscode.TreeItemCollapsibleState.Expanded);
         t.id = `tour:${item.tour.id}`;
         t.tooltip = item.tour.description;
-        const viewed = item.tour.steps.filter((s) => {
+        const reviewed = item.tour.steps.filter((s) => {
           const node = this.session.node(s);
-          return node && this.session.isViewed(node);
+          return node && this.session.reviewState(node, item.tour.id) === "Reviewed here";
         }).length;
-        t.description = `${viewed}/${item.tour.steps.length} viewed`;
+        t.description = `${reviewed}/${item.tour.steps.length} reviewed here`;
         return t;
       }
       case "step":
@@ -92,9 +95,13 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
         const label = item.kind === "step" ? `${item.index + 1}. ${node.label ?? basename(node.file)}` : node.label ?? basename(node.file);
         const t = new vscode.TreeItem(label);
         t.id = item.kind === "step" ? `step:${item.tour.id}:${item.index}` : `node:${node.id}`;
-        t.description = `${node.repo}:${dirname(node.file)}`;
-        t.tooltip = nodeHover(this.session, node);
-        t.checkboxState = this.session.isViewed(node) ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
+        const review = this.session.reviewState(node, item.kind === "step" ? item.tour.id : undefined);
+        const reviewedIn = this.session.reviewedIn(node);
+        t.description = `${review} | ${node.repo}:${dirname(node.file)}`;
+        t.tooltip = nodeHover(this.session, node).appendText(`\n\n${review}${reviewedIn.length > 0 ? `\nReviewed in: ${reviewedIn.join(", ")}` : ""}`);
+        t.iconPath = new vscode.ThemeIcon(review === "Reviewed here" ? "check" : review === "Reviewed elsewhere" ? "history" : "circle-outline");
+        t.contextValue = review === "Reviewed here" ? "reviewedHere" : "reviewPending";
+        t.accessibilityInformation = { label: `${label}: ${review}` };
         t.command =
           item.kind === "step"
             ? { command: "flowCompare.openStep", title: "Open", arguments: [item.tour.id, item.index] }
@@ -125,10 +132,8 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
     }
   }
 
-  /** Persists checkbox clicks as viewed state. */
-  async onCheckboxChanged(event: vscode.TreeCheckboxChangeEvent<Item>): Promise<void> {
-    for (const [item, state] of event.items) {
-      if (item.kind === "step" || item.kind === "node") await this.session.setViewed(item.node, state === vscode.TreeItemCheckboxState.Checked);
-    }
+  async setReviewed(item: Item, reviewed: boolean): Promise<void> {
+    if (item.kind !== "step" && item.kind !== "node") throw new Error("Select a review step or node.");
+    await this.session.setReviewed(item.node, reviewed, item.kind === "step" ? item.tour.id : undefined);
   }
 }

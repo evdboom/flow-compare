@@ -23,6 +23,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Test Dependabot approval policy
+        run: node --test scripts/dependabot-auto-approve.test.cjs
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

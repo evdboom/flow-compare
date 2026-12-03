@@ -3,7 +3,7 @@ import { registerCli } from "./cli";
 import { GitContentProvider, HunkDecorations, openChange, openNode, scheme } from "./diff";
 import { GraphPanel } from "./graph";
 import { FlowSession } from "./session";
-import { FlowTree } from "./tree";
+import { FlowTree, type Item } from "./tree";
 
 export function activate(context: vscode.ExtensionContext): void {
   registerCli(context);
@@ -34,9 +34,22 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const graph = new GraphPanel(context.extensionUri, session, (id, tourId) => {
     const index = session.flow?.doc.tours.find((t) => t.id === tourId)?.steps.indexOf(id) ?? -1;
-    const run = tourId && index >= 0 ? openStep(tourId, index) : openNode(session, decorations, session.node(id)!);
+    const run = tourId && index >= 0 ? openStep(tourId, index) : openLooseNode(id);
     run.then(revealCurrent, report);
   });
+  const openLooseNode = async (id: string) => {
+    const node = session.node(id);
+    if (node) {
+      session.setPosition(undefined);
+      await openNode(session, decorations, node);
+    }
+  };
+  const setReviewed = async (reviewed: boolean, item?: Item) => {
+    if (item) return tree.setReviewed(item, reviewed);
+    const node = session.currentNode();
+    if (!node) throw new Error("Select a tour step, or use a node's review action.");
+    await session.setReviewed(node, reviewed, session.position?.tourId);
+  };
 
   const loadFile = async (file: string) => {
     await session.load(file);
@@ -50,7 +63,6 @@ export function activate(context: vscode.ExtensionContext): void {
     view,
     graph,
     vscode.workspace.registerTextDocumentContentProvider(scheme, new GitContentProvider(session)),
-    view.onDidChangeCheckboxState((e) => tree.onCheckboxChanged(e).catch(report)),
     command("flowCompare.openFlow", async (uri?: vscode.Uri) => {
       let file = uri?.fsPath ?? (vscode.window.activeTextEditor?.document.fileName.endsWith(".flow.yaml") ? vscode.window.activeTextEditor.document.fileName : undefined);
       if (!file) {
@@ -67,10 +79,7 @@ export function activate(context: vscode.ExtensionContext): void {
     command("flowCompare.reload", () => session.reload()),
     command("flowCompare.showGraph", () => graph.show()),
     command("flowCompare.openStep", async (tourId: string, index: number) => openStep(tourId, index)),
-    command("flowCompare.openNode", async (id: string) => {
-      const node = session.node(id);
-      if (node) await openNode(session, decorations, node);
-    }),
+    command("flowCompare.openNode", openLooseNode),
     command("flowCompare.openIgnored", async (index: number) => {
       const entry = session.flow?.doc.ignored[index];
       if (entry) await openChange(session, decorations, { ...entry, title: "Ignored", hover: new vscode.MarkdownString(entry.reason) });
@@ -89,8 +98,11 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     command("flowCompare.toggleViewed", async () => {
       const node = session.currentNode();
-      if (node) await session.setViewed(node, !session.isViewed(node));
+      if (!node) throw new Error("Select a tour step, or use a node's review action.");
+      await setReviewed(session.reviewState(node, session.position?.tourId) !== "Reviewed here");
     }),
+    command("flowCompare.markReviewed", (item?: Item) => setReviewed(true, item)),
+    command("flowCompare.clearReviewed", (item?: Item) => setReviewed(false, item)),
   );
 }
 

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { showFile, type FlowNode } from "@flow-compare/core";
+import { showFile, type FlowNode, type Hunk } from "@flow-compare/core";
 import type { FlowSession } from "./session";
 
 export const scheme = "flow-compare";
@@ -22,7 +22,13 @@ function contentUri(repoDir: string, sha: string, path: string): vscode.Uri {
   return vscode.Uri.from({ scheme, path: `/${path}`, query: new URLSearchParams({ repo: repoDir, sha }).toString() });
 }
 
-/** Highlights the hunks of the opened node and shows its remark on hover; reapplied when the editor is shown again. */
+function hunkRange(hunk: Hunk, deleted: boolean): vscode.Range {
+  const start = Math.max((deleted ? hunk.oldStart : hunk.newStart) - 1, 0);
+  const length = Math.max(deleted ? hunk.oldLines : hunk.newLines, 1);
+  return new vscode.Range(start, 0, start + length - 1, 0);
+}
+
+/** Keeps node remarks and ignored-hunk reasons visible when a diff editor is shown again. */
 export class HunkDecorations implements vscode.Disposable {
   private readonly type = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
@@ -32,22 +38,32 @@ export class HunkDecorations implements vscode.Disposable {
     overviewRulerColor: new vscode.ThemeColor("focusBorder"),
     overviewRulerLane: vscode.OverviewRulerLane.Left,
   });
-  private readonly byUri = new Map<string, vscode.DecorationOptions[]>();
+  private readonly ignoredType = vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    borderWidth: "0 0 0 3px",
+    borderStyle: "dotted",
+    borderColor: new vscode.ThemeColor("descriptionForeground"),
+  });
+  private readonly byUri = new Map<string, { selected: vscode.DecorationOptions[]; ignored: vscode.DecorationOptions[] }>();
   private readonly subscription = vscode.window.onDidChangeVisibleTextEditors((editors) => editors.forEach((e) => this.apply(e)));
 
-  set(uri: vscode.Uri, options: vscode.DecorationOptions[]): void {
-    this.byUri.set(uri.toString(), options);
+  set(uri: vscode.Uri, options: vscode.DecorationOptions[], ignored: vscode.DecorationOptions[] = []): void {
+    this.byUri.set(uri.toString(), { selected: options, ignored });
     vscode.window.visibleTextEditors.forEach((e) => this.apply(e));
   }
 
   private apply(editor: vscode.TextEditor): void {
     const options = this.byUri.get(editor.document.uri.toString());
-    if (options) editor.setDecorations(this.type, options);
+    if (options) {
+      editor.setDecorations(this.ignoredType, options.ignored);
+      editor.setDecorations(this.type, options.selected);
+    }
   }
 
   dispose(): void {
     this.subscription.dispose();
     this.type.dispose();
+    this.ignoredType.dispose();
   }
 }
 
@@ -66,12 +82,16 @@ export async function openChange(
   const right = contentUri(repoDir, file.status === "deleted" ? "" : change.headSha, file.path);
   // Deleted files only have a base side; every other change is highlighted on the head side.
   const deleted = file.status === "deleted";
-  const ranges = hunks.map((h) => {
-    const start = Math.max((deleted ? h.oldStart : h.newStart) - 1, 0);
-    const length = Math.max(deleted ? h.oldLines : h.newLines, 1);
-    return new vscode.Range(start, 0, start + length - 1, 0);
+  const ranges = hunks.map((h) => hunkRange(h, deleted));
+  const ignored = session.flow!.doc.ignored.filter((entry) => entry.repo === target.repo && entry.file === target.file);
+  const ignoredOptions = file.hunks.flatMap((hunk) => {
+    const entries = ignored.filter((entry) => !entry.hunks || entry.hunks.includes(hunk.id));
+    if (entries.length === 0) return [];
+    const hover = new vscode.MarkdownString();
+    for (const entry of entries) hover.appendMarkdown("\n\n**Ignored:** ").appendText(entry.reason);
+    return [{ range: hunkRange(hunk, deleted), hoverMessage: hover }];
   });
-  decorations.set(deleted ? left : right, ranges.map((range) => ({ range, hoverMessage: target.hover })));
+  decorations.set(deleted ? left : right, ranges.map((range) => ({ range, hoverMessage: target.hover })), ignoredOptions);
   await vscode.commands.executeCommand("vscode.diff", left, right, `${target.title} (${file.path})`, {
     preview: false,
     viewColumn: vscode.ViewColumn.One,

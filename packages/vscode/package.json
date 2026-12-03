@@ -86,12 +86,46 @@
       },
       {
         "command": "flowCompare.toggleViewed",
-        "title": "Toggle Viewed for Current Step",
+        "title": "Toggle Reviewed for Current Step",
         "category": "Flow Compare",
         "icon": "$(check)"
+      },
+      {
+        "command": "flowCompare.markReviewed",
+        "title": "Mark Reviewed Here",
+        "category": "Flow Compare",
+        "icon": "$(check)"
+      },
+      {
+        "command": "flowCompare.clearReviewed",
+        "title": "Clear Review Here",
+        "category": "Flow Compare",
+        "icon": "$(close)"
       }
     ],
     "menus": {
+      "view/item/context": [
+        {
+          "command": "flowCompare.markReviewed",
+          "when": "view == flowCompare.flow && viewItem == reviewPending",
+          "group": "inline"
+        },
+        {
+          "command": "flowCompare.clearReviewed",
+          "when": "view == flowCompare.flow && viewItem == reviewedHere",
+          "group": "inline"
+        },
+        {
+          "command": "flowCompare.markReviewed",
+          "when": "view == flowCompare.flow && viewItem == reviewPending",
+          "group": "review"
+        },
+        {
+          "command": "flowCompare.clearReviewed",
+          "when": "view == flowCompare.flow && viewItem == reviewedHere",
+          "group": "review"
+        }
+      ],
       "view/title": [
         {
           "command": "flowCompare.previous",

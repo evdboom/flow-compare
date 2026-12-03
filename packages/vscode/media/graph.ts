@@ -13,6 +13,7 @@ let state: GraphState | undefined;
 let direction: "LR" | "TB" = "LR";
 let selectedTour = "";
 let followedTour: string | undefined;
+let detailedNode: string | undefined;
 
 const cy = cytoscape({
   container: $("graph"),
@@ -36,7 +37,8 @@ const cy = cytoscape({
         "border-color": css("--vscode-panel-border"),
       },
     },
-    { selector: "node.viewed", style: { "border-color": css("--vscode-testing-iconPassed"), "border-width": 2 } },
+    { selector: "node.reviewedHere", style: { "border-color": css("--vscode-testing-iconPassed"), "border-width": 2 } },
+    { selector: "node.reviewedElsewhere", style: { "border-color": css("--vscode-descriptionForeground"), "border-style": "dashed", "border-width": 2 } },
     { selector: "node.dim, edge.dim", style: { opacity: 0.25 } },
     { selector: "node.current", style: { "border-color": css("--vscode-focusBorder"), "border-width": 3 } },
     { selector: ":parent", style: { label: "data(id)", "text-valign": "top", "background-opacity": 0.04, "border-style": "dashed", color: css("--vscode-descriptionForeground") } },
@@ -102,14 +104,18 @@ function decorate(): void {
     for (const n of state!.nodes) {
       const element = cy.getElementById(n.id);
       const order = tour ? tour.steps.flatMap((s, i) => (s === n.id ? [i + 1] : [])) : [];
-      element.data("label", order.length > 0 ? `${order.join(", ")}. ${n.label}` : n.label);
-      element.toggleClass("viewed", n.viewed);
+      const review = n.reviewStates[selectedTour];
+      const marker = review === "Reviewed here" ? "✓" : review === "Reviewed elsewhere" ? "↶" : "○";
+      element.data("label", `${marker} ${order.length > 0 ? `${order.join(", ")}. ${n.label}` : n.label}`);
+      element.toggleClass("reviewedHere", review === "Reviewed here");
+      element.toggleClass("reviewedElsewhere", review === "Reviewed elsewhere");
       element.toggleClass("dim", !!tour && order.length === 0);
       element.toggleClass("current", n.id === current);
     }
     cy.edges().forEach((e) => {
       e.toggleClass("dim", !!tour && !(tour.steps.includes(e.source().id()) && tour.steps.includes(e.target().id())));
     });
+    if (detailedNode) showNode(detailedNode);
   });
 }
 
@@ -127,6 +133,7 @@ function showNode(id: string): void {
   };
   add("h2", node.label);
   add("div", node.file, "file");
+  add("p", `${node.reviewStates[selectedTour]}${node.reviewedIn.length > 0 ? `\nReviewed in: ${node.reviewedIn.join(", ")}` : ""}`);
   add("p", node.remark);
   for (const e of state.edges.filter((e) => e.from === id)) {
     const el = add("div", "", "edge");
@@ -140,10 +147,12 @@ function showNode(id: string): void {
 
 cy.on("tap", "node[label]", (event) => {
   const id = event.target.id() as string;
+  detailedNode = id;
   showNode(id);
   vscodeApi.postMessage({ type: "open", id, tourId: selectedTour || undefined });
 });
 cy.on("mouseover", "edge", (event) => {
+  detailedNode = undefined;
   const data = event.target.data() as { source: string; target: string; kind: string; remark: string };
   $("details").textContent = `${data.source} → ${data.target} (${data.kind})\n\n${data.remark}`;
 });

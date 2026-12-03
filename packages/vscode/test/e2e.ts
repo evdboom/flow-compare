@@ -1,30 +1,260 @@
 import * as assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
+import { HunkDecorations, openNode } from "../src/diff";
+import { graphState } from "../src/graph";
+import { FlowSession } from "../src/session";
+import { FlowTree } from "../src/tree";
+
+class MemoryState implements vscode.Memento {
+  private readonly values = new Map<string, unknown>();
+
+  keys(): readonly string[] {
+    return [...this.values.keys()];
+  }
+
+  get<T>(key: string): T | undefined;
+  get<T>(key: string, defaultValue: T): T;
+  get<T>(key: string, defaultValue?: T): T | undefined {
+    return (this.values.has(key) ? this.values.get(key) : defaultValue) as T | undefined;
+  }
+
+  async update(key: string, value: unknown): Promise<void> {
+    if (value === undefined) this.values.delete(key);
+    else this.values.set(key, value);
+  }
+}
+
+async function testReviewStates(file: string, otherFile: string): Promise<void> {
+  const state = new MemoryState();
+  const session = new FlowSession(state);
+  const reopened = new FlowSession(state);
+  try {
+    await session.load(file);
+    const tree = new FlowTree(session);
+    const first = tree.step("ui-to-db", 1);
+    const second = tree.step("logic-context", 0);
+    const logic = session.node("logic");
+    const controller = session.node("ctrl");
+    assert.ok(first && second && logic && controller);
+    assert.equal(session.reviewState(logic, "ui-to-db"), "Not reviewed");
+    const pending = tree.getTreeItem(first);
+    assert.ok(pending.iconPath instanceof vscode.ThemeIcon);
+    assert.equal(pending.iconPath.id, "circle-outline");
+    assert.equal(pending.checkboxState, undefined);
+
+    // The clicked row's tour, not the active controller step, owns the review.
+    await tree.setReviewed(first, true);
+    assert.equal(session.reviewState(controller, "ui-to-db"), "Not reviewed");
+    assert.equal(session.reviewState(logic, "ui-to-db"), "Reviewed here");
+    assert.equal(session.reviewState(logic, "logic-context"), "Reviewed elsewhere");
+    assert.equal(session.reviewState({ ...logic, id: "another-node" }, "logic-context"), "Reviewed elsewhere");
+    const elsewhere = tree.getTreeItem(second);
+    assert.ok(elsewhere.iconPath instanceof vscode.ThemeIcon);
+    assert.equal(elsewhere.iconPath.id, "history");
+    assert.ok(elsewhere.tooltip instanceof vscode.MarkdownString);
+    assert.match(elsewhere.tooltip.value.replace(/&nbsp;/g, " "), /Reviewed in: UI to DB/);
+    const secondTour = tree.getParent(second);
+    assert.ok(secondTour);
+    assert.equal(tree.getTreeItem(secondTour).description, "0/1 reviewed here");
+
+    await reopened.load(file);
+    assert.equal(reopened.reviewState(logic, "ui-to-db"), "Reviewed here", "review survives reopening");
+    await reopened.load(otherFile);
+    assert.equal(reopened.reviewState(logic, "ui-to-db"), "Not reviewed", "separate documents do not share progress");
+
+    await tree.setReviewed(second, true);
+    await tree.setReviewed(first, false);
+    assert.equal(session.reviewState(logic, "ui-to-db"), "Reviewed elsewhere");
+    assert.equal(session.reviewState(logic, "logic-context"), "Reviewed here");
+    const reviewed = tree.getTreeItem(second);
+    assert.ok(reviewed.iconPath instanceof vscode.ThemeIcon);
+    assert.equal(reviewed.iconPath.id, "check");
+    assert.equal(reviewed.contextValue, "reviewedHere");
+    assert.equal(tree.getTreeItem(secondTour).description, "1/1 reviewed here");
+
+    const change = session.change(logic.repo, logic.file, logic.hunks);
+    assert.ok(change && change.hunks.length === 2);
+    const originalId = change.hunks[0].id;
+    change.hunks[0].id = "changed-content";
+    assert.equal(session.reviewState(logic, "logic-context"), "Not reviewed", "changed hunks invalidate review");
+    change.hunks[0].id = originalId;
+    await tree.setReviewed(second, false);
+    assert.equal(session.reviewState(logic, "ui-to-db"), "Not reviewed");
+
+    const firstHunk = { ...logic, hunks: [change.hunks[0].id] };
+    const secondHunk = { ...logic, hunks: [change.hunks[1].id] };
+    await session.setReviewed(firstHunk, true);
+    assert.equal(session.reviewState(firstHunk), "Reviewed here");
+    assert.equal(session.reviewState(secondHunk), "Not reviewed", "other hunks in the same file remain unreviewed");
+    assert.equal(session.reviewState(logic), "Not reviewed", "a partial review is not a whole-file review");
+    await session.setReviewed(firstHunk, false);
+    await assert.rejects(session.setReviewed({ ...logic, hunks: ["missing-hunk"] }, true), /changes are missing/);
+    await assert.rejects(session.setReviewed(controller, true, "logic-context"), /not part of this tour/);
+
+    const legacy = `${logic.id}|${logic.repo}|${logic.file}|${change.hunks.map((h) => h.id).join(",")}`;
+    await state.update(`flowCompare.viewed:${session.flow!.file}`, [legacy]);
+    assert.equal(session.reviewState(logic, "ui-to-db"), "Reviewed elsewhere");
+    assert.equal(session.reviewState(logic, "logic-context"), "Reviewed elsewhere");
+    assert.deepEqual(session.reviewedIn(logic), ["Earlier review (tour not recorded)"]);
+    await tree.setReviewed(first, true);
+    await tree.setReviewed(first, false);
+    assert.equal(session.reviewState(logic, "ui-to-db"), "Reviewed elsewhere", "clearing this tour preserves earlier review history");
+    console.log("Tour review state tests passed.");
+  } finally {
+    session.dispose();
+    reopened.dispose();
+  }
+}
+
+async function testInvalidReviewSelection(file: string): Promise<void> {
+  const state = new MemoryState();
+  const session = new FlowSession(state);
+  try {
+    await session.load(file);
+    const node = session.node("logic");
+    assert.ok(node);
+    const change = session.change(node.repo, node.file, undefined);
+    assert.ok(change);
+    const hunk = change.hunks[0].id;
+    node.hunks = [hunk];
+    await session.setReviewed(node, true, "ui-to-db");
+    assert.equal(session.reviewState(node, "ui-to-db"), "Reviewed here");
+    node.hunks.push("stale-hunk");
+    assert.equal(session.reviewState(node, "ui-to-db"), "Not reviewed");
+    assert.deepEqual(session.reviewedIn(node), []);
+    const tree = new FlowTree(session);
+    const step = tree.step("ui-to-db", 1);
+    const tour = step && tree.getParent(step);
+    assert.ok(tour);
+    assert.equal(tree.getTreeItem(tour).description, "0/2 reviewed here");
+    await assert.rejects(session.setReviewed(node, true, "ui-to-db"), /changes are missing/);
+
+    await state.update(`flowCompare.viewed:${session.flow!.file}`, [`${node.id}|${node.repo}|${node.file}|${hunk}`]);
+    assert.equal(session.reviewState(node, "ui-to-db"), "Not reviewed", "legacy records must not complete an invalid selection");
+    assert.deepEqual(session.reviewedIn(node), [], "invalid selections must not inherit legacy review origins");
+    node.hunks = [hunk];
+    assert.equal(session.reviewState(node, "ui-to-db"), "Reviewed here", "valid selections retain their review");
+    console.log("Invalid review selection tests passed.");
+  } finally {
+    session.dispose();
+  }
+}
+
+async function testPrototypeTourId(file: string): Promise<void> {
+  const session = new FlowSession(new MemoryState());
+  try {
+    await session.load(file);
+    const node = session.node("logic");
+    assert.ok(node && session.flow);
+    session.flow.doc.tours.push({ id: "__proto__", title: "Prototype tour", steps: [node.id] });
+    await session.setReviewed(node, true, "__proto__");
+    const state = graphState(session);
+    assert.ok(state);
+    const serialized = structuredClone(state);
+    const graphNode = serialized.nodes.find((n) => n.id === node.id);
+    assert.ok(graphNode);
+    assert.equal(graphNode.reviewStates.__proto__, "Reviewed here", "schema-valid tour IDs survive graph serialization");
+    assert.equal(graphNode.reviewStates["ui-to-db"], "Reviewed elsewhere");
+    assert.deepEqual(graphNode.reviewedIn, ["Prototype tour"]);
+    console.log("Prototype tour ID tests passed.");
+  } finally {
+    session.dispose();
+  }
+}
+
+async function testIgnoredEntries(file: string): Promise<void> {
+  const session = new FlowSession(new MemoryState());
+  const recorded: { uri?: vscode.Uri; selected: vscode.DecorationOptions[]; ignored: vscode.DecorationOptions[] } = { selected: [], ignored: [] };
+  class RecordingDecorations extends HunkDecorations {
+    override set(uri: vscode.Uri, selected: vscode.DecorationOptions[], ignored: vscode.DecorationOptions[] = []): void {
+      Object.assign(recorded, { uri, selected, ignored });
+      super.set(uri, selected, ignored);
+    }
+  }
+  const decorations = new RecordingDecorations();
+  try {
+    await session.load(file);
+    const flow = session.flow!;
+    const logic = session.node("logic");
+    const controller = session.node("ctrl");
+    assert.ok(logic && controller);
+    const change = session.change(logic.repo, logic.file, undefined);
+    assert.ok(change && change.hunks.length === 2);
+    logic.hunks = [change.hunks[0].id];
+    flow.doc.nodes = [logic];
+    flow.doc.ignored = [
+      { repo: logic.repo, file: logic.file, hunks: [change.hunks[1].id], reason: "Generated logging changes" },
+      { repo: controller.repo, file: controller.file, reason: "Unrelated controller" },
+      { repo: "other", file: logic.file, reason: "Same path in another repository" },
+    ];
+    const tree = new FlowTree(session);
+    const group = tree.getChildren().find((item) => item.kind === "group" && item.id === "ignored");
+    assert.ok(group);
+    assert.equal(tree.getTreeItem(group).label, "Ignored (2)");
+    const entries = tree.getChildren(group);
+    assert.deepEqual(entries.map((item) => item.kind === "ignored" ? item.index : undefined), [1, 2]);
+    assert.deepEqual(tree.getTreeItem(entries[0]).command?.arguments, [1], "filtered entries retain their original command index");
+    assert.equal(tree.getTreeItem(entries[0]).label, "Controller.cs");
+    assert.equal(flow.doc.ignored.length, 3, "filtering does not remove ignore reasons from the document");
+
+    await openNode(session, decorations, logic);
+    assert.ok(recorded.uri);
+    assert.match((await vscode.workspace.openTextDocument(recorded.uri)).getText(), /changed 35/, "the hidden ignored hunk remains visible in the whole-file diff");
+    assert.equal(recorded.selected.length, 1, "only the node's hunk gets its selected marker");
+    assert.equal(recorded.ignored.length, 1, "hidden ignored hunks still have a hover marker");
+    assert.equal(recorded.ignored[0].range.start.line, change.hunks[1].newStart - 1);
+    const hover = recorded.ignored[0].hoverMessage;
+    assert.ok(hover instanceof vscode.MarkdownString);
+    assert.match(hover.value.replace(/&nbsp;/g, " "), /Ignored:\*\* Generated logging changes/);
+    assert.doesNotMatch(hover.value, /another repository/);
+
+    flow.doc.nodes.push(controller, { ...logic, id: "other-logic", repo: "other" });
+    const fullyRepresented = new FlowTree(session);
+    assert.ok(!fullyRepresented.getChildren().some((item) => item.kind === "group" && item.id === "ignored"), "empty ignored groups are hidden, including files represented by loose nodes");
+    flow.doc.ignored[0].hunks = undefined;
+    await openNode(session, decorations, logic);
+    assert.equal(recorded.ignored.length, 2, "whole-file ignores annotate all hunks");
+
+    const status = change.file.status;
+    change.file.status = "deleted";
+    await openNode(session, decorations, logic);
+    assert.ok(recorded.uri);
+    assert.equal(new URLSearchParams(recorded.uri.query).get("sha"), flow.doc.repos[0].baseSha);
+    assert.equal((await vscode.workspace.openTextDocument(recorded.uri)).lineAt(34).text, "line 35");
+    assert.equal(recorded.ignored[1].range.start.line, change.hunks[1].oldStart - 1, "deleted-file hover ranges use the base side");
+    change.file.status = status;
+    console.log("Ignored entry filtering and hunk hover tests passed.");
+  } finally {
+    decorations.dispose();
+    session.dispose();
+  }
+}
 
 /** Runs inside the VS Code extension host. */
 export async function run(): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "flow-compare-e2e-"));
+  const dir = process.env.FLOW_COMPARE_E2E_REPO;
+  if (!dir) throw new Error("The test runner must provide an isolated repository.");
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
   git("init", "-q", "-b", "main");
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "t");
   git("config", "core.autocrlf", "false");
-  const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`);
+  const lines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
   writeFileSync(join(dir, "Logic.cs"), lines.join("\n") + "\n");
   git("add", "-A");
   git("commit", "-q", "-m", "base");
   const base = git("rev-parse", "HEAD");
   git("checkout", "-q", "-b", "feature");
-  writeFileSync(join(dir, "Logic.cs"), lines.map((l, i) => (i === 14 ? "changed 15" : l)).join("\n") + "\n");
+  writeFileSync(join(dir, "Logic.cs"), lines.map((l, i) => (i === 14 ? "changed 15" : i === 34 ? "changed 35" : l)).join("\n") + "\n");
   writeFileSync(join(dir, "Controller.cs"), "calls Logic\n");
   git("add", "-A");
   git("commit", "-q", "-m", "feature");
   const head = git("rev-parse", "HEAD");
-  const flowFile = join(dir, "review.flow.yaml");
+  const flowFile = vscode.Uri.file(join(dir, "review.flow.yaml")).fsPath;
   writeFileSync(
     flowFile,
     `version: 1
@@ -39,8 +269,14 @@ edges:
   - { from: ctrl, to: logic, kind: calls, remark: Passes the request }
 tours:
   - { id: ui-to-db, title: UI to DB, steps: [ctrl, logic] }
+  - { id: logic-context, title: Logic context, steps: [logic] }
 `,
   );
+  const otherFlowFile = join(dir, "other.flow.yaml");
+  writeFileSync(otherFlowFile, readFileSync(flowFile, "utf8"));
+  await testReviewStates(flowFile, otherFlowFile);
+  await testInvalidReviewSelection(flowFile);
+  await testPrototypeTourId(flowFile);
 
   await vscode.commands.executeCommand("flowCompare.openFlow", vscode.Uri.file(flowFile));
   await vscode.commands.executeCommand("flowCompare.next");
@@ -67,6 +303,8 @@ tours:
   );
 
   await vscode.commands.executeCommand("flowCompare.toggleViewed");
+  await vscode.commands.executeCommand("flowCompare.clearReviewed");
+  await vscode.commands.executeCommand("flowCompare.markReviewed");
   await vscode.commands.executeCommand("flowCompare.previous");
   const added = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.label.startsWith("ctrl (Controller.cs)"));
   assert.ok(added, "previous step opens the added file");
@@ -78,7 +316,7 @@ tours:
     process.platform === "win32"
       ? execFileSync("cmd.exe", ["/d", "/c", join(bin, "flow-compare.cmd"), "validate", flowFile], { encoding: "utf8" })
       : execFileSync(join(bin, "flow-compare"), ["validate", flowFile], { encoding: "utf8" });
-  assert.match(output, /^valid: 2 files, 2 hunks, 2 nodes, 1 edges, 1 tours$/m);
+  assert.match(output, /^valid: 2 files, 3 hunks, 2 nodes, 1 edges, 2 tours$/m);
   for (const flag of ["-h", "--help"]) {
     const help =
       process.platform === "win32"
@@ -86,4 +324,5 @@ tours:
         : execFileSync(join(bin, "flow-compare"), [flag], { encoding: "utf8" });
     assert.match(help, /^Usage:\s*\n\s+flow-compare collect/m);
   }
+  await testIgnoredEntries(flowFile);
 }

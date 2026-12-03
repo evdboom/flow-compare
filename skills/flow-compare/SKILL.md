@@ -22,34 +22,31 @@ If neither the MCP server nor the CLI is available (command not found),stop and 
 ## Steps
 
 1. Read the format (`get_flow_format` or `docs/FORMAT.md`).
-2. Start from the draft. If the user did not give one, create it with
-   `create_draft_flow` (or `flow-compare collect`); the default location is
-   `<repo>/.flow-compare/<head>.flow.yaml`. Never overwrite an existing flow
-   (`force`) without asking: it may already be curated.
-   If the given flow has `status: curated`, keep existing nodes, edges and
-   tours and only add or adjust entries for hunks reported by
-   `collect_changes` (or `collect --json`) that are missing or changed; ask
-   before removing anything.
+2. Start from the draft. If the user did not give one, create it with `create_draft_flow` (or `flow-compare collect`); the default location is `<repo>/.flow-compare/<head>.flow.yaml`.
+   - Never overwrite an existing flow (`force`) without asking: it may already be curated.
+   - If the given flow has `status: curated`, keep existing nodes, edges and tours and only add or adjust entries for hunks reported by `collect_changes` (or `collect --json`) that are missing or changed; ask before removing anything.
 3. Gather context
    - Understand the purpose of the change and the overall flow it affects.
    - Identify the main components involved (database, API, UI, etc.).
    - If not already in your context ask the user about the purpose of the change and any relevant background information (GH issue, AZ DevOps work item, design document, etc.).
-4. For multiple repos, create a draft per repo and merge them into one
-   document: one `repos` entry per clone, `path` relative to the flow file.
-5. Get hunk ids with `collect_changes` (or `collect --json`) and read the
-   code with `git diff <baseSha> <headSha>` using the `baseSha` and `headSha`
-   recorded in the draft/collection output (not branch names), matching
-   hunks by their `@@` headers.
-6. Make nodes per responsibility, not per file. Split a file into several
-   nodes when its hunks serve different parts of the flow; use the whole file
-   (no `hunks`) when all hunks serve one purpose. Replace the generated
-   `Draft:` remarks with what changed in relation to the flow.
-7. Put generated files, snapshots, formatting-only and tooling changes in
-   `ignored` with a reason. Do not hide functional changes there.
+4. For multiple repos, create a draft per repo and merge them into one document: one `repos` entry per clone, `path` relative to the flow file.
+5. Get hunk ids with `collect_changes` (or `collect --json`) and read the code with `git diff <baseSha> <headSha>` using the `baseSha` and `headSha` recorded in the draft/collection output (not branch names), matching hunks by their `@@` headers.
+6. Make nodes per responsibility, not per file. Split a file into several nodes when its hunks serve different parts of the flow; use the whole file (no `hunks`) when all hunks serve one purpose. Replace the generated `Draft:` remarks with what changed in relation to the flow.
+7. Put generated files, snapshots, formatting-only and tooling changes in `ignored` with a reason. Do not hide functional changes there.
 8. Add edges for how the change travels: calls, data mapping, migrations, tests, configuration, cross-repo contracts. Every edge remark says what travels or how the target uses the source.
 9. Add at least one tour that walks the main flow end to end (for example database to UI). Add separate tours for independent flows and for tests when that reads better.
-10. Run `validate_flow` (or `flow-compare validate`) and fix every error.
-   If validation reports hunk ids that no longer exist, re-run `collect_changes` (or `collect --json`) and reconcile. Repeat until `valid` is true; resolve `not-in-tour` warnings unless a node is deliberately standalone. Only then set `status: curated` and validate the final document again.
+10. Run `validate_flow` (or `flow-compare validate`) and fix every error. If validation reports hunk ids that no longer exist, re-run `collect_changes` (or `collect --json`) and reconcile. Repeat until `valid` is true; resolve `not-in-tour` warnings unless a node is deliberately standalone. Only then set `status: curated` and validate the final document again.
+
+## Order tours for understanding
+
+A tour is a guided review, not a file listing or a strict execution trace. Each step should give the reviewer enough context to understand the change, or lead directly to the step that explains it.
+
+Use either approach where it reads naturally:
+
+- Concept → usage: introduce what a concept is and why it exists, then show where and how it is used.
+- Usage → explanation: show where the change needs a concept, then immediately explain what that concept is and why it is needed.
+
+Keep the narrative coherent. Do not leave an unfamiliar concept unexplained while visiting unrelated configuration, interfaces, or plumbing. Remarks should explain why a change is needed and how it connects to the surrounding steps—not merely describe the diff.
 
 ## Rules
 

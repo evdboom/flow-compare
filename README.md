@@ -1,174 +1,140 @@
 # Flow Compare
 
-Review branch changes in the order the code flows instead of alphabetically.
-A `*.flow.yaml` groups changed hunks into nodes, connects them with remarked
-edges and orders them into tours. The VS Code extension shows the graph and
-opens side-by-side or inline diffs at the pinned commits.
+Flow Compare is a VS Code extension for reviewing committed branch changes in the order the code flows, rather than alphabetically by filename. It shows a graph, guided review tours and Git diffs at the commits recorded in a `*.flow.yaml` document.
 
-## Workflow
+A flow document describes three things:
 
-1. **Install** the extension (see [Install](#install)). It brings the
-   `flow-compare` CLI and the MCP server along.
-2. **Collect** a draft from the repo under review, in a VS Code terminal:
+- **Nodes:** reviewable responsibilities, each covering a changed file or selected hunks in that file.
+- **Edges:** relationships between nodes, with remarks explaining the calls, data or contracts that connect them.
+- **Tours:** ordered paths through the nodes, such as a request moving from UI to API to database.
 
+The extension includes a CLI for collecting and validating flow documents and an MCP server for agents. The [flow-compare skill](skills/flow-compare/SKILL.md) teaches an agent to turn a file-based draft into a coherent review tour.
+
+## Install the extension
+
+You need VS Code 1.101 or later and Git. The installed extension uses VS Code's runtime for its CLI and MCP server; a separate Node.js installation is not required.
+
+1. Download the `.vsix` from the [latest extension download](https://github.com/evdboom/flow-compare/releases/latest).
+2. In VS Code, run **Extensions: Install from VSIX...** from the Command Palette and select that file. Alternatively:
+
+   ```powershell
+   code --install-extension "<path-to-downloaded.vsix>"
    ```
+
+3. Open a **new integrated terminal** after the extension activates:
+
+   ```powershell
+   flow-compare --help
+   ```
+
+The extension adds a profile-specific CLI shim to VS Code terminals. Restart terminals that were already open. It does not change your user or system `PATH`, so the command is not automatically available in standalone terminals.
+
+VS Code agents can use the **Flow Compare** MCP server without a manual `mcp.json` entry.
+
+### Build and install from source
+
+Building from source requires Node.js 20 or later, npm and Git. From a clone of this repository:
+
+```powershell
+npm ci
+npm run build
+npm run package -w flow-compare-vscode
+$version = (Get-Content .\packages\vscode\package.json | ConvertFrom-Json).version
+code --install-extension ".\packages\vscode\flow-compare-vscode-$version.vsix"
+```
+
+## Install the agent skill
+
+The skill is installed separately; it is not included in the VSIX. Copy the whole [skills/flow-compare](skills/flow-compare) directory, keeping `SKILL.md` inside it.
+
+If you do not have the source repository yet:
+
+```powershell
+git clone https://github.com/evdboom/flow-compare.git
+Set-Location .\flow-compare
+```
+
+For **personal use across repositories**, run this from the source repository root:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\.copilot\skills" | Out-Null
+Copy-Item -Path .\skills\flow-compare -Destination "$HOME\.copilot\skills" -Recurse
+```
+
+The resulting file is `~/.copilot/skills/flow-compare/SKILL.md`. This location is supported by Copilot in VS Code and Copilot CLI.
+
+For **one repository only**, copy the directory into the repository you want to review as `.github/skills/flow-compare`, so the file is `.github/skills/flow-compare/SKILL.md`. Choose one location to avoid duplicate skills, and review an existing copy before replacing it.
+
+Start a new agent session. In Copilot Chat, type `/flow-compare` to select the skill, or ask the agent to use the flow-compare skill when preparing a review.
+
+## Prepare a review
+
+1. Open the repository to review in VS Code and check out the branch under review. Collection uses committed changes, not uncommitted working-tree edits.
+2. In a new integrated terminal, collect a draft against the target branch:
+
+   ```powershell
    flow-compare collect --base main
    ```
 
-   This writes `.flow-compare/<branch>.flow.yaml` in the repo root, for the
-   current branch (`--head <ref>` for another one). The `.flow-compare`
-   folder contains a `.gitignore` with `*`, so the flow never shows up in
-   `git status` or in the branch.
-3. **Curate** the draft with an agent. The draft is complete but has one
-   node per changed file, no edges and no tours, and `status: draft`. Ask
-   the agent, with the [flow-compare skill](skills/flow-compare/SKILL.md),
-   to curate it:
+   Replace `main` with your target branch. By default, the current branch is the head and the output is `.flow-compare/<branch>.flow.yaml` at the repository root. Branch names are sanitized for filenames. The folder contains a `.gitignore` so the review document stays out of the branch's diff.
 
-   > Curate .flow-compare/feature-x.flow.yaml for review.
+3. Ask your agent to curate the draft, supplying the purpose of the change and any relevant issue or design context:
 
-   The agent splits nodes by responsibility, adds edges, remarks and tours,
-   sets `status: curated` and validates until there are no errors.
-4. **Review**: run **Flow Compare: Open Flow Document** (or right-click the
-   file) and follow a tour.
+   > Use the flow-compare skill to curate .flow-compare/feature-name.flow.yaml for review.
 
-`flow-compare validate <file>` reports a `draft` warning until the status is
-`curated`.
+   A draft has one node per file and `status: draft`. Curation groups changes by responsibility, explains their connections, orders the tours and validates the result before marking it `curated`.
 
-## Install
+4. Validate the document:
 
-Once published, install the extension from the VS Code Marketplace as
-`option-a.flow-compare-vscode`, or download the VSIX from
-[GitHub Releases](https://github.com/evdboom/flow-compare/releases).
-To build and install it locally:
+   ```powershell
+   flow-compare validate .flow-compare\feature-name.flow.yaml
+   ```
 
-```
-npm install
-npm run build
-npm run package -w flow-compare-vscode
-code --install-extension packages/vscode/flow-compare-vscode-0.1.0.vsix
-```
+   Have the agent resolve validation errors. A draft warning means the document has not been curated yet. A stale warning means the branch has moved; refresh the recorded commits and hunks before continuing the review.
 
-What comes along with the extension:
+Collection does not overwrite an existing document unless `--force` is supplied. Keep an already curated document and ask the agent to reconcile new changes rather than replacing its review structure.
 
-- **CLI in VS Code terminals.** After the extension activates, open a new
-  integrated terminal and run `flow-compare --help`. The extension adds a
-  `flow-compare` shim to that terminal's `PATH`; it runs with VS Code's own
-  runtime. Relaunch existing terminals to pick up the change. The extension
-  does not change the system or user `PATH`, so a separate PowerShell window
-  will not find the command automatically.
-- **MCP server for VS Code agents.** The extension registers the
-  *Flow Compare* MCP server; Copilot Chat in agent mode lists its tools
-  without an `mcp.json` entry.
+## Review in VS Code
 
-To use the installed extension's shim in standalone Windows PowerShell, first
-run this in a VS Code PowerShell terminal after the extension has activated:
+1. Run **Flow Compare: Open Flow Document**, or right-click a `*.flow.yaml` file and choose that command.
+2. In the **Flow** view, expand a tour and click a step to open its diff. The editor shows the whole file, highlights the node's selected hunks in the gutter and shows its remarks and relationships on hover.
+3. Use **Previous Step** and **Next Step** in the view title to walk the current tour.
+4. Use the graph to explore relationships. Select a tour to number its steps and dim the other nodes. Click a node to open its diff; hover an edge to read its remark.
+5. Mark a step reviewed using its inline action or right-click menu. The view-title check action toggles review for the current step.
 
-```powershell
-Get-Command flow-compare | Select-Object -ExpandProperty Source
-```
+Diffs use the pinned commits, not the current working-tree contents. Use VS Code's diff editor controls to switch between side-by-side and inline display.
 
-In the standalone terminal, add the returned file's parent directory to the
-current session's `PATH` (replace the example with the directory you found):
+The view also lists nodes outside tours and validation problems. **Ignored** lists only entries whose files are not already represented by a node, because opening a node shows the whole-file diff. Its count includes only those visible entries, and the group disappears when there are none. Ignored hunks in a node's file retain a muted, dotted gutter marker and their ignore reason on hover; the flow YAML is unchanged. When the flow document changes on disk, the extension reloads it automatically.
 
-```powershell
-$env:PATH = "<shim-directory>;$env:PATH"
-flow-compare --help
-```
+### Review states
 
-This lasts only for that terminal session. To make it permanent, add the
-directory to your Windows user `PATH` and open a new terminal. The shim is
-profile-specific and is rewritten when the extension activates; its location
-may change if you switch VS Code profiles or uninstall the extension.
+| Status icon | Label | Meaning |
+|---|---|---|
+| Open circle | Not reviewed | These changes have no recorded review in this document. |
+| Checkmark | Reviewed here | These changes were reviewed in this tour. |
+| History | Reviewed elsewhere | Matching changes were reviewed in another tour or outside tours, but not here. |
 
-Alternatively, for terminals outside VS Code and other agents, install the CLI
-globally from a built source checkout (requires Node.js 20 and the build above):
+Hover a step to see **Reviewed in:** and the names of the relevant tours. Use **Mark Reviewed Here** to record this tour's review, or **Clear Review Here** to remove only that review. A tour's progress count includes only steps reviewed here; shared nodes do not automatically complete other tours.
 
-```
-npm install -g ./packages/cli
-```
+Review state is stored in the VS Code workspace, separately for each flow document and tour. It does not modify the flow YAML or source files. Nodes with identical changed content can share the "elsewhere" indication, but different hunk selections in the same file remain separate. Changed hunks invalidate the matching review state.
 
-Then register the MCP server in the agent's configuration, for example
-Copilot CLI (`~/.copilot/mcp-config.json`):
+Existing checkmarks without tour attribution appear as **Reviewed elsewhere**, with **Earlier review (tour not recorded)** in the tooltip. Nodes outside tours can be marked reviewed using their own inline action.
 
-```json
-{
-  "mcpServers": {
-    "flow-compare": { "type": "local", "command": "flow-compare", "args": ["mcp"], "tools": ["*"] }
-  }
-}
-```
+The graph reflects review state for its selected tour: a checkmark and solid review border mean reviewed here; a history arrow and dashed border mean reviewed elsewhere. The node details show the status and review origins.
 
-Copy `skills/flow-compare` to the agent's skills folder (for example
-`~/.copilot/skills/flow-compare`) so the agent knows how to curate.
+## CLI reference
 
-## CLI
-
-```
+```text
 flow-compare collect [repoPath] --base <ref> [--head <ref>] [--out <file>] [--force]
 flow-compare collect [repoPath] --base <ref> [--head <ref>] --json
 flow-compare validate <flow.yaml> [--json]
 flow-compare mcp
 ```
 
-- `collect` writes the draft. `repoPath` is any directory in the repo and
-  defaults to the current directory. `head` defaults to the current branch,
-  or the commit when HEAD is detached. The file name is the head with `/`
-  and other unusual characters replaced by `-`, for example `feature/x`
-  becomes `feature-x.flow.yaml`. An existing file is not overwritten
-  without `--force`, because that would discard its curation. With `--out`
-  the file goes elsewhere and no `.gitignore` is written.
-- `collect --json` prints the changed files and hunk ids and writes nothing.
-- `validate` exits with 1 when the flow has errors.
+- `repoPath` defaults to the current directory. `--head` selects a branch or commit instead of the checked-out head.
+- `--out` chooses an output location; outside the default folder, collection does not create a `.gitignore`.
+- `collect --json` prints changed files and hunk IDs without writing a document.
+- `validate` exits with code 1 when the document has errors.
+- `mcp` runs the MCP server on standard input/output. Its tools are `get_flow_format`, `create_draft_flow`, `collect_changes` and `validate_flow`.
 
-MCP tools: `get_flow_format`, `collect_changes`, `create_draft_flow`,
-`validate_flow`.
-
-## Using the extension
-
-1. Run **Flow Compare: Open Flow Document** (or right-click a `*.flow.yaml`).
-2. The Flow view lists tours, nodes outside tours, ignored files and
-   validation problems. Click a step to open its diff; the hunks of that node
-   are marked in the gutter and show the remark and edges on hover.
-3. The graph opens beside the diff. Pick a tour to number its steps and dim
-   the rest; click a node to open its diff, hover an edge to read its remark.
-4. Use the arrows in the view title to walk a tour and the check button (or
-   the checkbox) to mark a step viewed. Viewed state is stored per workspace
-   and resets when the hunks of a node change.
-5. Toggle side-by-side and inline with VS Code's own diff editor setting.
-
-The flow file is watched; when an agent rewrites it the view reloads.
-
-## Packages
-
-| Package | Purpose |
-|---|---|
-| `packages/core` | Flow schema, git diff collection with stable hunk ids, draft flows, validation |
-| `packages/cli` | `flow-compare collect`, `validate` and `mcp` (stdio MCP server), bundled into one file |
-| `packages/vscode` | Extension: Flow view, graph webview, diffs, CLI shim and MCP server registration |
-| `skills/flow-compare/SKILL.md` | Agent skill for curating a flow document |
-| `docs/FORMAT.md` | Flow document format and validation rules |
-
-Run the tests with `npm test`. The extension test needs VS Code:
-`$env:VSCODE_EXECUTABLE = '<path to Code.exe>'; npm run test:e2e -w flow-compare-vscode`
-(without the variable it downloads VS Code).
-
-## Releases
-
-Publish a GitHub Release with a stable `vX.Y.Z` (or `X.Y.Z`) tag. The release
-workflow builds a versioned VSIX, attaches it to the release, and publishes it
-to the VS Code Marketplace. Configure the repository secret
-`VSCODE_EXTENSION_PAT` with a Marketplace publishing PAT for `option-a` first.
-The Marketplace step fails if the secret is missing; the VSIX remains attached.
-
-## Design notes
-
-- Diffs are taken between the pinned `baseSha` (merge base) and `headSha`,
-  never the working tree, so the review matches what the flow describes.
-  When a branch moves, validate warns `stale`; let the agent refresh the
-  SHAs and hunk ids.
-- A hunk id is a hash of the path and the changed lines. It survives line
-  shifts and changes when the content changes.
-- Multiple repos: add a `repos` entry per local clone; nodes in different
-  repos connect through edges and are grouped per repo in the graph.
-  `collect` drafts one repo; the agent merges drafts or adds repos while
-  curating.
+For the YAML structure and multi-repository documents, see [Flow document format](docs/FORMAT.md).

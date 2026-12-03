@@ -110,7 +110,9 @@ export class FlowSession implements vscode.Disposable {
   /** Match the same changed content across nodes, without sharing different hunk selections. */
   private fingerprint(node: FlowNode): string {
     const change = this.change(node.repo, node.file, node.hunks);
-    const content = change ? `${change.file.status}:${change.file.oldPath ?? ""}|${change.hunks.map((h) => h.id).sort().join(",")}` : "missing";
+    const content = change && !node.hunks?.some((id) => !change.hunks.some((h) => h.id === id))
+      ? `${change.file.status}:${change.file.oldPath ?? ""}|${change.hunks.map((h) => h.id).sort().join(",")}`
+      : "missing";
     return `${node.repo}|${node.file}|${content}`;
   }
 

@@ -45,7 +45,8 @@ async function main(args: string[]): Promise<number> {
       process.stdout.write(
         `Draft flow written to ${relative(process.cwd(), draft.file) || draft.file}\n` +
           `  ${repo.head} (${repo.headSha.slice(0, 8)}) against ${repo.base} (merge base ${repo.baseSha.slice(0, 8)}): ${draft.doc.nodes.length} changed files\n` +
-          `Next: ask your agent to curate it with the flow-compare skill, then run 'flow-compare validate ${draft.file}' and open it in VS Code (Flow Compare: Open Flow).\n`,
+          `Next: ask your agent to curate it with the bundled flow-compare skill, then run 'flow-compare validate ${draft.file}' and open it in VS Code (Flow Compare: Open Flow).\n` +
+          `If the skill is unavailable, ask the agent to call get_instructions on the Flow Compare MCP server; no skill installation is required.\n`,
       );
       return 0;
     }

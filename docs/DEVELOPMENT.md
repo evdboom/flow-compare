@@ -24,6 +24,14 @@ npm run test:e2e -w flow-compare-vscode
 
 On Linux, run the integration tests under `xvfb-run -a` when a display server is not available, as in [CI](../.github/workflows/ci.yml).
 
+## Bundled agent instructions
+
+[skills/flow-compare/SKILL.md](../skills/flow-compare/SKILL.md) is the canonical workflow. The extension build copies it into `dist/skills/flow-compare/SKILL.md`, which is registered through `contributes.chatSkills` and included in the VSIX. The CLI bundles the same source for the read-only MCP `get_instructions` tool.
+
+Edit the canonical file, then rebuild. Do not edit the generated copy or maintain separate instruction text for MCP. Updating the extension distributes both versions together.
+
+`npm test` runs the core suite and CLI MCP integration tests. The MCP tests verify the complete instruction payload and fallback guidance without changing existing result payloads; the extension-host tests verify the registered skill file matches the canonical source.
+
 ## Dependabot automation
 
 Dependabot updates for npm and GitHub Actions, including major versions, can receive automatic approval and squash auto-merge. The privileged [approval workflow](../.github/workflows/dependabot-auto-merge.yml) checks out the trusted base commit, not the PR head, and runs the [approval policy](../scripts/dependabot-auto-approve.cjs).

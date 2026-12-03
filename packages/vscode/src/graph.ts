@@ -74,7 +74,8 @@ export class GraphPanel implements vscode.Disposable {
       title: doc.title,
       multiRepo: doc.repos.length > 1,
       nodes: doc.nodes.map((n) => {
-        const reviewStates: Record<string, ReviewState> = { "": this.session.reviewState(n) };
+        const reviewStates: Record<string, ReviewState> = Object.create(null);
+        reviewStates[""] = this.session.reviewState(n);
         for (const tour of doc.tours) reviewStates[tour.id] = this.session.reviewState(n, tour.id);
         return {
           id: n.id,

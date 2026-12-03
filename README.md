@@ -8,7 +8,7 @@ A flow document describes three things:
 - **Edges:** relationships between nodes, with remarks explaining the calls, data or contracts that connect them.
 - **Tours:** ordered paths through the nodes, such as a request moving from UI to API to database.
 
-The extension includes a CLI for collecting and validating flow documents and an MCP server for agents. The [flow-compare skill](skills/flow-compare/SKILL.md) teaches an agent to turn a file-based draft into a coherent review tour.
+The extension includes a CLI, an MCP server and the bundled [flow-compare skill](skills/flow-compare/SKILL.md). The skill teaches an agent to turn a file-based draft into a coherent review tour; no manual skill copying is required.
 
 ## Install the extension
 
@@ -33,9 +33,11 @@ VS Code agents can use the **Flow Compare** MCP server without a manual `mcp.jso
 
 ### Build and install from source
 
-Building from source requires Node.js 22 or later, npm and Git. From a clone of this repository:
+Building from source requires Node.js 22 or later, npm and Git:
 
 ```powershell
+git clone https://github.com/evdboom/flow-compare.git
+Set-Location .\flow-compare
 npm ci
 npm run build
 npm run package -w flow-compare-vscode
@@ -43,29 +45,15 @@ $version = (Get-Content .\packages\vscode\package.json | ConvertFrom-Json).versi
 code --install-extension ".\packages\vscode\flow-compare-vscode-$version.vsix"
 ```
 
-## Install the agent skill
+## Agent instructions
 
-The skill is installed separately; it is not included in the VSIX. Copy the whole [skills/flow-compare](skills/flow-compare) directory, keeping `SKILL.md` inside it.
+The extension packages and registers the **flow-compare** skill. In clients that support extension-contributed skills, it is available without installing files in your personal or workspace skill directories. In Copilot Chat, type `/` and select the Flow Compare skill, or ask the agent to use it when preparing a review.
 
-If you do not have the source repository yet:
+If your client does not expose the bundled skill, ask the agent to call **`get_instructions`** on the **Flow Compare** MCP server. This read-only tool returns the complete skill, including its metadata and curation workflow, for use in the current conversation. It does not install or modify files. Flow-format, collection, draft and validation tool results also point to this fallback when the skill is unavailable.
 
-```powershell
-git clone https://github.com/evdboom/flow-compare.git
-Set-Location .\flow-compare
-```
+Both paths use the same bundled source. Updating the extension updates the skill and MCP instructions together. Start a fresh agent session after installation or an extension update; instructions already loaded into an existing conversation are not replaced.
 
-For **personal use across repositories**, run this from the source repository root:
-
-```powershell
-New-Item -ItemType Directory -Force "$HOME\.copilot\skills" | Out-Null
-Copy-Item -Path .\skills\flow-compare -Destination "$HOME\.copilot\skills" -Recurse
-```
-
-The resulting file is `~/.copilot/skills/flow-compare/SKILL.md`. This location is supported by Copilot in VS Code and Copilot CLI.
-
-For **one repository only**, copy the directory into the repository you want to review as `.github/skills/flow-compare`, so the file is `.github/skills/flow-compare/SKILL.md`. Choose one location to avoid duplicate skills, and review an existing copy before replacing it.
-
-Start a new agent session. In Copilot Chat, type `/flow-compare` to select the skill, or ask the agent to use the flow-compare skill when preparing a review.
+Existing personal or workspace copies are optional and can produce duplicate or stale entries. Prefer the bundled skill when your agent lists multiple copies. No particular agent-directory convention is required for extension setup.
 
 ## Prepare a review
 
@@ -78,7 +66,7 @@ Start a new agent session. In Copilot Chat, type `/flow-compare` to select the s
 
    Replace `main` with your target branch. By default, the current branch is the head and the output is `.flow-compare/<branch>.flow.yaml` at the repository root. Branch names are sanitized for filenames. The folder contains a `.gitignore` so the review document stays out of the branch's diff.
 
-3. Ask your agent to curate the draft, supplying the purpose of the change and any relevant issue or design context:
+3. Ask your agent to curate the draft using the bundled skill or MCP instructions, supplying the purpose of the change and any relevant issue or design context:
 
    > Use the flow-compare skill to curate .flow-compare/feature-name.flow.yaml for review.
 
@@ -135,6 +123,6 @@ flow-compare mcp
 - `--out` chooses an output location; outside the default folder, collection does not create a `.gitignore`.
 - `collect --json` prints changed files and hunk IDs without writing a document.
 - `validate` exits with code 1 when the document has errors.
-- `mcp` runs the MCP server on standard input/output. Its tools are `get_flow_format`, `create_draft_flow`, `collect_changes` and `validate_flow`.
+- `mcp` runs the MCP server on standard input/output. Its tools are `get_instructions`, `get_flow_format`, `create_draft_flow`, `collect_changes` and `validate_flow`. `get_instructions` provides the curation workflow when the agent cannot access the bundled skill.
 
 For the YAML structure and multi-repository documents, see [Flow document format](docs/FORMAT.md).

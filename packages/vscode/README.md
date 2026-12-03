@@ -5,7 +5,7 @@ Flow Compare reviews committed branch changes in the order the code flows. A `*.
 ## Get started
 
 1. Open a **new VS Code integrated terminal** and run `flow-compare --help`. The extension adds its bundled CLI to that terminal's `PATH` and uses VS Code's runtime; no separate Node.js installation is needed. Restart terminals that were already open.
-2. [Install the flow-compare agent skill](https://github.com/evdboom/flow-compare#install-the-agent-skill). It is copied separately to your personal or repository skills directory. The extension registers the **Flow Compare** MCP server for VS Code agents without a manual `mcp.json` entry.
+2. Use the bundled **flow-compare** skill; manual copying is not required. If your agent cannot see it, call **`get_instructions`** on the **Flow Compare** MCP server to load the same workflow. The extension registers that server without a manual `mcp.json` entry.
 3. Run `flow-compare collect --base main` in the repository under review, then ask your agent to curate the draft with the skill.
 4. Run **Flow Compare: Open Flow Document** and follow a tour. Use the arrows to move between steps and the graph to explore their relationships.
 
@@ -17,4 +17,6 @@ Progress is specific to the tour. Reviewing a shared node in one tour does not c
 
 The CLI shim is specific to the VS Code profile and does not modify your user or system `PATH`; it is not automatically available in standalone terminals.
 
-See the [installation and usage guide](https://github.com/evdboom/flow-compare#readme) for VSIX/source installation, skill copying, commands and flow document details.
+Start a new agent session after installing or updating the extension. The bundled skill and MCP fallback update together; any instructions already loaded into an existing conversation remain unchanged.
+
+See the [installation and usage guide](https://github.com/evdboom/flow-compare#readme) for VSIX/source installation, [agent instructions](https://github.com/evdboom/flow-compare#agent-instructions), commands and flow document details.

@@ -6,7 +6,8 @@
     "flow-compare": "dist/cli.js"
   },
   "scripts": {
-    "build": "esbuild src/cli.ts --bundle --platform=node --target=node20 --format=cjs --loader:.md=text --banner:js=\"#!/usr/bin/env node\" --outfile=dist/cli.js"
+    "build": "esbuild src/cli.ts --bundle --platform=node --target=node20 --format=cjs --loader:.md=text --banner:js=\"#!/usr/bin/env node\" --outfile=dist/cli.js",
+    "test": "npm run build && vitest run"
   },
   "devDependencies": {
     "@flow-compare/core": "0.1.0",

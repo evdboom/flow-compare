@@ -238,6 +238,12 @@ async function testIgnoredEntries(file: string): Promise<void> {
 export async function run(): Promise<void> {
   const dir = process.env.FLOW_COMPARE_E2E_REPO;
   if (!dir) throw new Error("The test runner must provide an isolated repository.");
+  const extension = vscode.extensions.getExtension("option-a.flow-compare-vscode");
+  assert.ok(extension);
+  const contribution = extension.packageJSON.contributes.chatSkills[0];
+  const bundledSkill = join(extension.extensionUri.fsPath, contribution.path);
+  const sourceSkill = join(extension.extensionUri.fsPath, "..", "..", "skills", "flow-compare", "SKILL.md");
+  assert.equal(readFileSync(bundledSkill, "utf8"), readFileSync(sourceSkill, "utf8"), "the registered skill contains the complete canonical instructions");
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
   git("init", "-q", "-b", "main");
   git("config", "user.email", "t@example.com");

@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
+import { HunkDecorations, openNode } from "../src/diff";
 import { FlowSession } from "../src/session";
 import { FlowTree } from "../src/tree";
 
@@ -108,6 +109,74 @@ async function testReviewStates(file: string, otherFile: string): Promise<void> 
   }
 }
 
+async function testIgnoredEntries(file: string): Promise<void> {
+  const session = new FlowSession(new MemoryState());
+  const recorded: { uri?: vscode.Uri; selected: vscode.DecorationOptions[]; ignored: vscode.DecorationOptions[] } = { selected: [], ignored: [] };
+  class RecordingDecorations extends HunkDecorations {
+    override set(uri: vscode.Uri, selected: vscode.DecorationOptions[], ignored: vscode.DecorationOptions[] = []): void {
+      Object.assign(recorded, { uri, selected, ignored });
+      super.set(uri, selected, ignored);
+    }
+  }
+  const decorations = new RecordingDecorations();
+  try {
+    await session.load(file);
+    const flow = session.flow!;
+    const logic = session.node("logic");
+    const controller = session.node("ctrl");
+    assert.ok(logic && controller);
+    const change = session.change(logic.repo, logic.file, undefined);
+    assert.ok(change && change.hunks.length === 2);
+    logic.hunks = [change.hunks[0].id];
+    flow.doc.nodes = [logic];
+    flow.doc.ignored = [
+      { repo: logic.repo, file: logic.file, hunks: [change.hunks[1].id], reason: "Generated logging changes" },
+      { repo: controller.repo, file: controller.file, reason: "Unrelated controller" },
+      { repo: "other", file: logic.file, reason: "Same path in another repository" },
+    ];
+    const tree = new FlowTree(session);
+    const group = tree.getChildren().find((item) => item.kind === "group" && item.id === "ignored");
+    assert.ok(group);
+    assert.equal(tree.getTreeItem(group).label, "Ignored (2)");
+    const entries = tree.getChildren(group);
+    assert.deepEqual(entries.map((item) => item.kind === "ignored" ? item.index : undefined), [1, 2]);
+    assert.deepEqual(tree.getTreeItem(entries[0]).command?.arguments, [1], "filtered entries retain their original command index");
+    assert.equal(tree.getTreeItem(entries[0]).label, "Controller.cs");
+    assert.equal(flow.doc.ignored.length, 3, "filtering does not remove ignore reasons from the document");
+
+    await openNode(session, decorations, logic);
+    assert.ok(recorded.uri);
+    assert.match((await vscode.workspace.openTextDocument(recorded.uri)).getText(), /changed 35/, "the hidden ignored hunk remains visible in the whole-file diff");
+    assert.equal(recorded.selected.length, 1, "only the node's hunk gets its selected marker");
+    assert.equal(recorded.ignored.length, 1, "hidden ignored hunks still have a hover marker");
+    assert.equal(recorded.ignored[0].range.start.line, change.hunks[1].newStart - 1);
+    const hover = recorded.ignored[0].hoverMessage;
+    assert.ok(hover instanceof vscode.MarkdownString);
+    assert.match(hover.value.replace(/&nbsp;/g, " "), /Ignored:\*\* Generated logging changes/);
+    assert.doesNotMatch(hover.value, /another repository/);
+
+    flow.doc.nodes.push(controller, { ...logic, id: "other-logic", repo: "other" });
+    const fullyRepresented = new FlowTree(session);
+    assert.ok(!fullyRepresented.getChildren().some((item) => item.kind === "group" && item.id === "ignored"), "empty ignored groups are hidden, including files represented by loose nodes");
+    flow.doc.ignored[0].hunks = undefined;
+    await openNode(session, decorations, logic);
+    assert.equal(recorded.ignored.length, 2, "whole-file ignores annotate all hunks");
+
+    const status = change.file.status;
+    change.file.status = "deleted";
+    await openNode(session, decorations, logic);
+    assert.ok(recorded.uri);
+    assert.equal(new URLSearchParams(recorded.uri.query).get("sha"), flow.doc.repos[0].baseSha);
+    assert.equal((await vscode.workspace.openTextDocument(recorded.uri)).lineAt(34).text, "line 35");
+    assert.equal(recorded.ignored[1].range.start.line, change.hunks[1].oldStart - 1, "deleted-file hover ranges use the base side");
+    change.file.status = status;
+    console.log("Ignored entry filtering and hunk hover tests passed.");
+  } finally {
+    decorations.dispose();
+    session.dispose();
+  }
+}
+
 /** Runs inside the VS Code extension host. */
 export async function run(): Promise<void> {
   const dir = process.env.FLOW_COMPARE_E2E_REPO;
@@ -196,4 +265,5 @@ tours:
         : execFileSync(join(bin, "flow-compare"), [flag], { encoding: "utf8" });
     assert.match(help, /^Usage:\s*\n\s+flow-compare collect/m);
   }
+  await testIgnoredEntries(flowFile);
 }

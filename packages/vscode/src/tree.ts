@@ -41,6 +41,9 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
     const flow = this.session.flow;
     if (!flow) return [];
     const { doc, issues } = flow;
+    const ignored = doc.ignored
+      .map((entry, index) => ({ entry, index }))
+      .filter(({ entry }) => !doc.nodes.some((node) => node.repo === entry.repo && node.file === entry.file));
     if (!parent) {
       const roots: Item[] = [];
       if (issues.length > 0) roots.push(this.item("group:issues", () => ({ kind: "group", id: "issues", label: `Problems (${issues.length})` })));
@@ -51,7 +54,7 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
         const label = doc.tours.length > 0 ? `Not in a tour (${loose.length})` : `Nodes (${loose.length})`;
         roots.push(this.item("group:loose", () => ({ kind: "group", id: "loose", label })));
       }
-      if (doc.ignored.length > 0) roots.push(this.item("group:ignored", () => ({ kind: "group", id: "ignored", label: `Ignored (${doc.ignored.length})` })));
+      if (ignored.length > 0) roots.push(this.item("group:ignored", () => ({ kind: "group", id: "ignored", label: `Ignored (${ignored.length})` })));
       return roots;
     }
     switch (parent.kind) {
@@ -59,7 +62,7 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
         return parent.tour.steps.map((_, i) => this.step(parent.tour.id, i)).filter((s): s is Item => !!s);
       case "group":
         if (parent.id === "issues") return issues.map((issue, i) => this.item(`issue:${i}`, () => ({ kind: "issue", issue })));
-        if (parent.id === "ignored") return doc.ignored.map((_, index) => this.item(`ignored:${index}`, () => ({ kind: "ignored", index })));
+        if (parent.id === "ignored") return ignored.map(({ index }) => this.item(`ignored:${index}`, () => ({ kind: "ignored", index })));
         {
           const inTour = new Set(doc.tours.flatMap((t) => t.steps));
           return doc.nodes.filter((n) => !inTour.has(n.id)).map((node) => this.item(`node:${node.id}`, () => ({ kind: "node", node })));

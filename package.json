@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "build": "npm run build -w @flow-compare/core && npm run build -w @flow-compare/cli && npm run build -w flow-compare-vscode",
-    "test": "npm test -w @flow-compare/core && npm test -w @flow-compare/cli",
+    "test": "npm test -w @flow-compare/core && npm test -w @flow-compare/cli && npm test -w flow-compare-vscode",
     "typecheck": "tsc -p packages/core && tsc -p packages/cli --noEmit && tsc -p packages/vscode --noEmit"
   },
   "devDependencies": {

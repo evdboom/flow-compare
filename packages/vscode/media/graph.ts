@@ -1,6 +1,7 @@
 import cytoscape from "cytoscape";
 import dagre from "cytoscape-dagre";
 import type { GraphMessage, GraphState } from "../src/graph";
+import { focusNode, focusTourStep, preserveViewportOnResize } from "./graph-focus";
 
 declare function acquireVsCodeApi(): { postMessage(message: GraphMessage): void };
 
@@ -61,8 +62,20 @@ const cy = cytoscape({
   ],
 });
 
+const container = $("graph");
+let graphSize = { width: container.clientWidth, height: container.clientHeight };
+new ResizeObserver(([entry]) => {
+  const next = { width: entry.contentRect.width, height: entry.contentRect.height };
+  if (!next.width || !next.height) return;
+  preserveViewportOnResize(cy, graphSize, next);
+  graphSize = next;
+}).observe(container);
+
 function render(next: GraphState): void {
   const sameGraph = state && JSON.stringify([state.nodes.map((n) => n.id), state.edges]) === JSON.stringify([next.nodes.map((n) => n.id), next.edges]);
+  const previousNode = state?.tours.find((tour) => tour.id === state?.current?.tourId)?.steps[state?.current?.index ?? -1];
+  const currentNode = next.tours.find((tour) => tour.id === next.current?.tourId)?.steps[next.current?.index ?? -1];
+  const previous = sameGraph && previousNode === currentNode ? state?.current : undefined;
   state = next;
   $("title").textContent = next.title;
 
@@ -89,6 +102,11 @@ function render(next: GraphState): void {
     layout();
   }
   decorate();
+  const focused = focusTourStep(cy, next.tours, next.current, previous);
+  if (focused) {
+    detailedNode = focused;
+    showNode(focused);
+  }
 }
 
 function layout(): void {
@@ -147,6 +165,7 @@ function showNode(id: string): void {
 
 cy.on("tap", "node[label]", (event) => {
   const id = event.target.id() as string;
+  focusNode(cy, id);
   detailedNode = id;
   showNode(id);
   vscodeApi.postMessage({ type: "open", id, tourId: selectedTour || undefined });

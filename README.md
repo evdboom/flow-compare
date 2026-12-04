@@ -10,9 +10,9 @@ A flow document describes three things:
 
 The extension includes a CLI, an MCP server and the bundled [flow-compare skill](skills/flow-compare/SKILL.md). The skill teaches an agent to turn a file-based draft into a coherent review tour; no manual skill copying is required.
 
-## See it in action
+## Example
 
-This example follows a Bindery typography change through a guided tour and its relationships.
+This example follows a typography change through a guided tour and its relationships.
 
 ![A Flow Compare tour opening a Bindery formatter diff in VS Code](docs/images/bindery-tour-diff.png)
 

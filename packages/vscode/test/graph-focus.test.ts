@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import cytoscape from "cytoscape";
-import { focusNode, focusTourStep } from "../media/graph-focus";
+import { focusNode, focusTourStep, preserveViewportOnResize } from "../media/graph-focus";
 
 describe("graph tour focus", () => {
   function graph() {
@@ -24,7 +24,7 @@ describe("graph tour focus", () => {
     const { cy, center, zoom } = graph();
     cy.zoom(0.1);
     zoom.mockClear();
-    focusTourStep(cy, tours, { tourId: "route", index: 1 }, { tourId: "route", index: 0 });
+    expect(focusTourStep(cy, tours, { tourId: "route", index: 1 }, { tourId: "route", index: 0 })).toBe("second");
     expect(zoom).toHaveBeenCalledWith(0.8);
     expect(center).toHaveBeenCalledWith(cy.getElementById("second"));
   });
@@ -45,5 +45,21 @@ describe("graph tour focus", () => {
     focusTourStep(cy, tours, { tourId: "route", index: 9 });
     focusTourStep(cy, [{ id: "route", steps: ["missing"] }], { tourId: "route", index: 0 });
     expect(center).not.toHaveBeenCalled();
+  });
+
+  it("keeps the viewport center on resize without changing zoom", () => {
+    const { cy } = graph();
+    cy.zoom(1.5);
+    cy.pan({ x: 10, y: 20 });
+    preserveViewportOnResize(cy, { width: 300, height: 400 }, { width: 700, height: 500 });
+    expect(cy.pan()).toEqual({ x: 210, y: 70 });
+    expect(cy.zoom()).toBe(1.5);
+  });
+
+  it("does not move the viewport when the container is hidden", () => {
+    const { cy } = graph();
+    cy.pan({ x: 10, y: 20 });
+    preserveViewportOnResize(cy, { width: 300, height: 400 }, { width: 0, height: 0 });
+    expect(cy.pan()).toEqual({ x: 10, y: 20 });
   });
 });

@@ -1,7 +1,7 @@
 import cytoscape from "cytoscape";
 import dagre from "cytoscape-dagre";
 import type { GraphMessage, GraphState } from "../src/graph";
-import { focusNode, focusTourStep } from "./graph-focus";
+import { focusNode, focusTourStep, preserveViewportOnResize } from "./graph-focus";
 
 declare function acquireVsCodeApi(): { postMessage(message: GraphMessage): void };
 
@@ -62,6 +62,15 @@ const cy = cytoscape({
   ],
 });
 
+const container = $("graph");
+let graphSize = { width: container.clientWidth, height: container.clientHeight };
+new ResizeObserver(([entry]) => {
+  const next = { width: entry.contentRect.width, height: entry.contentRect.height };
+  if (!next.width || !next.height) return;
+  preserveViewportOnResize(cy, graphSize, next);
+  graphSize = next;
+}).observe(container);
+
 function render(next: GraphState): void {
   const sameGraph = state && JSON.stringify([state.nodes.map((n) => n.id), state.edges]) === JSON.stringify([next.nodes.map((n) => n.id), next.edges]);
   const previous = sameGraph ? state?.current : undefined;
@@ -91,7 +100,11 @@ function render(next: GraphState): void {
     layout();
   }
   decorate();
-  focusTourStep(cy, next.tours, next.current, previous);
+  const focused = focusTourStep(cy, next.tours, next.current, previous);
+  if (focused) {
+    detailedNode = focused;
+    showNode(focused);
+  }
 }
 
 function layout(): void {

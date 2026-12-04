@@ -89,7 +89,7 @@ Collection does not overwrite an existing document unless `--force` is supplied.
 1. Run **Flow Compare: Open Flow Document**, or right-click a `*.flow.yaml` file and choose that command.
 2. In the **Flow** view, expand a tour and click a step to open its diff. The editor shows the whole file, highlights the node's selected hunks in the gutter and shows its remarks and relationships on hover.
 3. Use **Previous Step** and **Next Step** in the view title to walk the current tour.
-4. Use the graph to explore relationships. Select a tour to number its steps and dim the other nodes. Clicking a node opens its diff and centers it in the graph; navigating a tour also centers the active step. Hover an edge to read its remark.
+4. Use the graph to explore relationships. Select a tour to number its steps and dim the other nodes. Clicking a node opens its diff and centers it in the graph; navigating a tour centers the active step and shows its details. Hover an edge to read its remark.
 5. Mark a step reviewed using its inline action or right-click menu. The view-title check action toggles review for the current step.
 
 Diffs use the pinned commits, not the current working-tree contents. Use VS Code's diff editor controls to switch between side-by-side and inline display.

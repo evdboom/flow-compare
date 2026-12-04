@@ -1,6 +1,14 @@
 import type cytoscape from "cytoscape";
 
 type Position = { tourId: string; index: number };
+type Size = { width: number; height: number };
+
+export function preserveViewportOnResize(cy: cytoscape.Core, previous: Size, next: Size): void {
+  if (!next.width || !next.height) return;
+  cy.resize();
+  if (!previous.width || !previous.height) return;
+  cy.panBy({ x: (next.width - previous.width) / 2, y: (next.height - previous.height) / 2 });
+}
 
 export function focusNode(cy: cytoscape.Core, id: string): void {
   const node = cy.getElementById(id);
@@ -14,9 +22,10 @@ export function focusTourStep(
   tours: { id: string; steps: string[] }[],
   current: Position | undefined,
   previous?: Position,
-): void {
+): string | undefined {
   if (!current || (current.tourId === previous?.tourId && current.index === previous.index)) return;
   const id = tours.find((tour) => tour.id === current.tourId)?.steps[current.index];
-  if (!id) return;
+  if (!id || cy.getElementById(id).empty()) return;
   focusNode(cy, id);
+  return id;
 }

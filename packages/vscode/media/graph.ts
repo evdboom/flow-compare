@@ -73,7 +73,9 @@ new ResizeObserver(([entry]) => {
 
 function render(next: GraphState): void {
   const sameGraph = state && JSON.stringify([state.nodes.map((n) => n.id), state.edges]) === JSON.stringify([next.nodes.map((n) => n.id), next.edges]);
-  const previous = sameGraph ? state?.current : undefined;
+  const previousNode = state?.tours.find((tour) => tour.id === state?.current?.tourId)?.steps[state?.current?.index ?? -1];
+  const currentNode = next.tours.find((tour) => tour.id === next.current?.tourId)?.steps[next.current?.index ?? -1];
+  const previous = sameGraph && previousNode === currentNode ? state?.current : undefined;
   state = next;
   $("title").textContent = next.title;
 

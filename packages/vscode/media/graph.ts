@@ -73,7 +73,7 @@ new ResizeObserver(([entry]) => {
 }).observe(container);
 
 function render(next: GraphState): void {
-  const shape = (s: GraphState) => JSON.stringify([s.nodes.map((n) => [n.id, n.classification]), s.edges]);
+  const shape = (s: GraphState) => JSON.stringify([s.nodes.map((n) => n.id), s.edges]);
   const sameGraph = state && shape(state) === shape(next);
   const previousNode = state?.tours.find((tour) => tour.id === state?.current?.tourId)?.steps[state?.current?.index ?? -1];
   const currentNode = next.tours.find((tour) => tour.id === next.current?.tourId)?.steps[next.current?.index ?? -1];

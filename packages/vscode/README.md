@@ -9,6 +9,12 @@ Flow Compare reviews committed branch changes in the order the code flows. A `*.
 3. Run `flow-compare collect --base main` in the repository under review, then ask your agent to curate the draft with the skill.
 4. Run **Flow Compare: Open Flow Document** and follow a tour. Use the arrows to move between steps and the graph to explore their relationships.
 
+## Identify the core
+
+Agents assign node classifications while curating a flow: **Core** for the main behavior, logic or contract being changed, **Support** for work that enables or verifies it, and **Context** for related explanatory changes. A star (★) before the node name marks Core nodes in the list and graph. Support and Context appear in tooltips and node details. The list icon always shows review state. The selected graph node has a focus-colored border, including in **All nodes**.
+
+The optional node field is `classification: core`, `supporting` or `context`. Nodes without it are unclassified. Classification is independent of tour order and review progress.
+
 ## Track review progress
 
 Each step shows **Not reviewed**, **Reviewed here** or **Reviewed elsewhere**. Use **Mark Reviewed Here** or **Clear Review Here** on the step's inline action or right-click menu. Hover it to see where matching changes were reviewed.

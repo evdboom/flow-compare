@@ -23,6 +23,7 @@ nodes:
     file: Socrates/Api/Controllers/BoekingController.cs
     hunks: [3f2a9c01be44]   # optional; omit to cover the whole file
     label: BoekingController.Post   # optional short display name
+    classification: supporting    # optional: core | supporting | context
     remark: Accepts the new BoekingDto and passes it to BoekingBL.Maak.
 edges:
   - from: ctrl
@@ -55,6 +56,33 @@ Curating turns it into a flow: split nodes by responsibility using hunk ids,
 move generated and formatting-only changes to `ignored`, add edges and tours,
 write remarks about the change, and set `status: curated`.
 
+## Node classifications
+
+`classification` identifies a node's role in the change, independently of
+tour order and review state.
+
+| Value | Meaning |
+|---|---|
+| `core` | The behavior, logic or contract that delivers the purpose of the change. |
+| `supporting` | Changes required to enable or verify the core, such as parameter forwarding, interface plumbing or regression tests. |
+| `context` | Related changes that help explain the review but do not implement or enable its central behavior. |
+
+Classify the responsibility, not the file type or diff size. An interface,
+migration or test can be core when it is itself the purpose of the change.
+Several nodes can be core when the behavior spans implementations. Use node
+remarks to explain the choice; split nodes by hunks when their responsibilities
+differ.
+
+The field is optional. Nodes without it are unclassified, not implicitly
+supporting or context. Collection leaves it unset; agents assign it during
+curation. Version 1 documents without classifications remain valid.
+
+In the list and graph, a star (★) before the node name marks Core nodes.
+Support (`supporting`) and Context nodes have no marker; their classification appears in tooltips and node details.
+List icons and graph markers show review state; the selected node's border
+uses the theme's focus color, independently of the tour filter. Classification does not
+reorder tours, change hunk coverage or invalidate recorded reviews.
+
 ## Rules checked by `validate`
 
 - Every hunk of every changed file is covered by at least one node or
@@ -65,6 +93,7 @@ write remarks about the change, and set `status: curated`.
 - Edge ends and tour steps refer to existing nodes; edges do not point to
   themselves. Repo, node and tour ids are unique.
 - Warning when tours exist but a node is in none of them.
+- When present, node `classification` must be `core`, `supporting` or `context`.
 - Warning `draft` while `status` is `draft`.
 - Warning when `head` moved or the merge base with `base` changed since the
   SHAs were pinned. The diff is always taken at the pinned SHAs.

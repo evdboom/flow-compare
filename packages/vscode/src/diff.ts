@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { showFile, type FlowNode, type Hunk } from "@flow-compare/core";
 import type { FlowSession } from "./session";
+import { classificationLabels } from "./classification";
 
 export const scheme = "flow-compare";
 
@@ -102,6 +103,7 @@ export async function openChange(
 export function nodeHover(session: FlowSession, node: FlowNode): vscode.MarkdownString {
   const edges = session.flow?.doc.edges ?? [];
   const lines = [`**${node.label ?? node.id}**`, "", node.remark];
+  if (node.classification) lines.push("", `Classification: **${classificationLabels[node.classification]}**`);
   for (const e of edges.filter((e) => e.from === node.id)) lines.push("", `→ *${e.kind}* **${e.to}**: ${e.remark}`);
   for (const e of edges.filter((e) => e.to === node.id)) lines.push("", `← *${e.kind}* **${e.from}**: ${e.remark}`);
   const markdown = new vscode.MarkdownString(lines.join("\n"));

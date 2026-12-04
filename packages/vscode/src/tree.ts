@@ -2,6 +2,7 @@ import { basename, dirname } from "node:path/posix";
 import * as vscode from "vscode";
 import type { FlowNode, FlowTour, Issue } from "@flow-compare/core";
 import { nodeHover } from "./diff";
+import { classificationLabels, markCore } from "./classification";
 import type { FlowSession } from "./session";
 
 export type Item =
@@ -92,7 +93,9 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
       case "step":
       case "node": {
         const node = item.node;
-        const label = item.kind === "step" ? `${item.index + 1}. ${node.label ?? basename(node.file)}` : node.label ?? basename(node.file);
+        const classification = node.classification && classificationLabels[node.classification];
+        const name = markCore(node, node.label ?? basename(node.file));
+        const label = item.kind === "step" ? `${item.index + 1}. ${name}` : name;
         const t = new vscode.TreeItem(label);
         t.id = item.kind === "step" ? `step:${item.tour.id}:${item.index}` : `node:${node.id}`;
         const review = this.session.reviewState(node, item.kind === "step" ? item.tour.id : undefined);
@@ -101,7 +104,7 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
         t.tooltip = nodeHover(this.session, node).appendText(`\n\n${review}${reviewedIn.length > 0 ? `\nReviewed in: ${reviewedIn.join(", ")}` : ""}`);
         t.iconPath = new vscode.ThemeIcon(review === "Reviewed here" ? "check" : review === "Reviewed elsewhere" ? "history" : "circle-outline");
         t.contextValue = review === "Reviewed here" ? "reviewedHere" : "reviewPending";
-        t.accessibilityInformation = { label: `${label}: ${review}` };
+        t.accessibilityInformation = { label: `${label}: ${classification ? `${classification}, ` : ""}${review}` };
         t.command =
           item.kind === "step"
             ? { command: "flowCompare.openStep", title: "Open", arguments: [item.tour.id, item.index] }

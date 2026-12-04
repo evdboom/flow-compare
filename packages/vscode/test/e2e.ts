@@ -4,10 +4,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { HunkDecorations, openNode } from "../src/diff";
-import { graphState } from "../src/graph";
+import { HunkDecorations, nodeHover, openNode } from "../src/diff";
+import { graphState, type GraphState } from "../src/graph";
 import { FlowSession } from "../src/session";
-import { FlowTree } from "../src/tree";
+import { FlowTree, type Item } from "../src/tree";
 
 class MemoryState implements vscode.Memento {
   private readonly values = new Map<string, unknown>();
@@ -166,6 +166,62 @@ async function testPrototypeTourId(file: string): Promise<void> {
   }
 }
 
+async function testNodeClassifications(file: string): Promise<void> {
+  const session = new FlowSession(new MemoryState());
+  try {
+    await session.load(file);
+    const node = session.node("logic");
+    assert.ok(node && session.flow);
+    const tours = session.flow.doc.tours;
+    await session.setReviewed(node, true, "ui-to-db");
+    const tree = new FlowTree(session);
+    const step = tree.step("ui-to-db", 1);
+    assert.ok(step);
+
+    for (const [classification, label, name] of [["core", "Core", "★ Logic.Bereken"], ["supporting", "Support", "Logic.Bereken"], ["context", "Context", "Logic.Bereken"]] as const) {
+      node.classification = classification;
+      const item = tree.getTreeItem(step);
+      assert.equal(item.label, `2. ${name}`, "only Core nodes get the star");
+      assert.equal(item.description, "Reviewed here | app:.");
+      assert.match(item.accessibilityInformation!.label, new RegExp(label));
+      assert.ok(item.iconPath instanceof vscode.ThemeIcon);
+      assert.equal(item.iconPath.id, "check", "the icon keeps showing review state");
+      assert.equal(item.iconPath.color, undefined);
+      assert.match(nodeHover(session, node).value, new RegExp(`Classification:.*${label}`));
+      const state = graphState(session)!;
+      const graphNode: GraphState["nodes"][number] | undefined = state.nodes.find((n) => n.id === node.id);
+      assert.ok(graphNode);
+      assert.equal(graphNode.classification, classification);
+      assert.equal(graphNode.reviewStates["ui-to-db"], "Reviewed here");
+      assert.equal(graphNode.reviewStates["logic-context"], "Reviewed elsewhere");
+      assert.deepEqual(state.tours[0].steps, ["ctrl", "logic"], "classification does not reorder the tour");
+      session.flow.doc.tours = [];
+      const looseGroup = tree.getChildren().find((i) => i.kind === "group" && i.id === "loose");
+      assert.ok(looseGroup);
+      const loose: Item | undefined = tree.getChildren(looseGroup).find((i) => i.kind === "node" && i.node.id === node.id);
+      assert.ok(loose);
+      const looseItem = tree.getTreeItem(loose);
+      assert.equal(looseItem.label, name);
+      assert.ok(looseItem.iconPath instanceof vscode.ThemeIcon);
+      assert.equal(looseItem.iconPath.id, "history");
+      assert.match(String(looseItem.description), /^Reviewed elsewhere/);
+      session.flow.doc.tours = tours;
+    }
+
+    delete node.classification;
+    assert.equal(tree.getTreeItem(step).label, "2. Logic.Bereken", "unclassified nodes keep their original label");
+    const unclassifiedItem = tree.getTreeItem(step);
+    assert.ok(unclassifiedItem.iconPath instanceof vscode.ThemeIcon);
+    assert.equal(unclassifiedItem.iconPath.id, "check");
+    assert.equal(graphState(session)!.nodes.find((n) => n.id === node.id)!.classification, undefined);
+    assert.doesNotMatch(nodeHover(session, node).value, /Classification:/);
+    assert.equal(session.reviewState(node, "ui-to-db"), "Reviewed here", "metadata changes preserve review state");
+    console.log("Node classification tests passed (core, supporting, context, unclassified; tour and loose nodes).");
+  } finally {
+    session.dispose();
+  }
+}
+
 async function testIgnoredEntries(file: string): Promise<void> {
   const session = new FlowSession(new MemoryState());
   const recorded: { uri?: vscode.Uri; selected: vscode.DecorationOptions[]; ignored: vscode.DecorationOptions[] } = { selected: [], ignored: [] };
@@ -283,6 +339,7 @@ tours:
   await testReviewStates(flowFile, otherFlowFile);
   await testInvalidReviewSelection(flowFile);
   await testPrototypeTourId(flowFile);
+  await testNodeClassifications(flowFile);
 
   await vscode.commands.executeCommand("flowCompare.openFlow", vscode.Uri.file(flowFile));
   await vscode.commands.executeCommand("flowCompare.next");

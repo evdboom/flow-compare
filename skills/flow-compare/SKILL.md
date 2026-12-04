@@ -31,7 +31,7 @@ If neither the MCP server nor the CLI is available (command not found),stop and 
    - If not already in your context ask the user about the purpose of the change and any relevant background information (GH issue, AZ DevOps work item, design document, etc.).
 4. For multiple repos, create a draft per repo and merge them into one document: one `repos` entry per clone, `path` relative to the flow file.
 5. Get hunk ids with `collect_changes` (or `collect --json`) and read the code with `git diff <baseSha> <headSha>` using the `baseSha` and `headSha` recorded in the draft/collection output (not branch names), matching hunks by their `@@` headers.
-6. Make nodes per responsibility, not per file. Split a file into several nodes when its hunks serve different parts of the flow; use the whole file (no `hunks`) when all hunks serve one purpose. Replace the generated `Draft:` remarks with what changed in relation to the flow.
+6. Make nodes per responsibility, not per file. Split a file into several nodes when its hunks serve different parts of the flow; use the whole file (no `hunks`) when all hunks serve one purpose. Replace the generated `Draft:` remarks with what changed in relation to the flow. Assign every curated node a `classification` using the rules below.
 7. Put generated files, snapshots, formatting-only and tooling changes in `ignored` with a reason. Do not hide functional changes there.
 8. Add edges for how the change travels: calls, data mapping, migrations, tests, configuration, cross-repo contracts. Every edge remark says what travels or how the target uses the source.
 9. Add at least one tour that walks the main flow end to end (for example database to UI). Add separate tours for independent flows and for tests when that reads better.
@@ -47,6 +47,18 @@ Use either approach where it reads naturally:
 - Usage → explanation: show where the change needs a concept, then immediately explain what that concept is and why it is needed.
 
 Keep the narrative coherent. Do not leave an unfamiliar concept unexplained while visiting unrelated configuration, interfaces, or plumbing. Remarks should explain why a change is needed and how it connects to the surrounding steps—not merely describe the diff.
+
+## Classify nodes for an at-a-glance overview
+
+Set `classification` on every node you curate or reconcile:
+
+- `core`: the behavior, logic or contract that delivers the purpose of the change.
+- `supporting`: changes required to enable or verify the core, such as interface plumbing, controller parameter forwarding or regression tests.
+- `context`: related changes that explain the review but do not implement or enable its central behavior.
+
+Identify the purpose of the change first, then select core nodes sparingly. Several nodes can be core when behavior spans implementations. Do not classify by file type, layer, line count or tour position: an interface, migration or test is core when changing it is itself the purpose of the work. Explain the responsibility and its connection to the purpose in the node's remark.
+
+Split nodes by hunks when core logic and supporting plumbing in the same file serve different responsibilities. Do not use `context` instead of `ignored` for generated or formatting-only changes. Keep tour order focused on understanding; classification does not change navigation or review state. Drafts and existing documents may omit the field; omission means unclassified, not supporting.
 
 ## Rules
 

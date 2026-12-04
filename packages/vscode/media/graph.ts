@@ -2,6 +2,7 @@ import cytoscape from "cytoscape";
 import dagre from "cytoscape-dagre";
 import type { GraphMessage, GraphState } from "../src/graph";
 import { focusNode, focusTourStep, preserveViewportOnResize } from "./graph-focus";
+import { classificationLabels, markCore } from "../src/classification";
 
 declare function acquireVsCodeApi(): { postMessage(message: GraphMessage): void };
 
@@ -41,7 +42,7 @@ const cy = cytoscape({
     { selector: "node.reviewedHere", style: { "border-color": css("--vscode-testing-iconPassed"), "border-width": 2 } },
     { selector: "node.reviewedElsewhere", style: { "border-color": css("--vscode-descriptionForeground"), "border-style": "dashed", "border-width": 2 } },
     { selector: "node.dim, edge.dim", style: { opacity: 0.25 } },
-    { selector: "node.current", style: { "border-color": css("--vscode-focusBorder"), "border-width": 3 } },
+    { selector: "node:selected", style: { "border-color": css("--vscode-focusBorder"), "border-style": "solid", "border-width": 3 } },
     { selector: ":parent", style: { label: "data(id)", "text-valign": "top", "background-opacity": 0.04, "border-style": "dashed", color: css("--vscode-descriptionForeground") } },
     {
       selector: "edge",
@@ -72,7 +73,8 @@ new ResizeObserver(([entry]) => {
 }).observe(container);
 
 function render(next: GraphState): void {
-  const sameGraph = state && JSON.stringify([state.nodes.map((n) => n.id), state.edges]) === JSON.stringify([next.nodes.map((n) => n.id), next.edges]);
+  const shape = (s: GraphState) => JSON.stringify([s.nodes.map((n) => [n.id, n.classification]), s.edges]);
+  const sameGraph = state && shape(state) === shape(next);
   const previousNode = state?.tours.find((tour) => tour.id === state?.current?.tourId)?.steps[state?.current?.index ?? -1];
   const currentNode = next.tours.find((tour) => tour.id === next.current?.tourId)?.steps[next.current?.index ?? -1];
   const previous = sameGraph && previousNode === currentNode ? state?.current : undefined;
@@ -99,9 +101,9 @@ function render(next: GraphState): void {
         .filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to)
         .map((e, i) => ({ data: { id: `e${i}`, source: e.from, target: e.to, kind: e.kind, remark: e.remark }, classes: e.kind })),
     );
-    layout();
   }
   decorate();
+  if (!sameGraph) layout();
   const focused = focusTourStep(cy, next.tours, next.current, previous);
   if (focused) {
     detailedNode = focused;
@@ -117,18 +119,16 @@ function layout(): void {
 function decorate(): void {
   if (!state) return;
   const tour = state.tours.find((t) => t.id === selectedTour);
-  const current = state.current && state.current.tourId === selectedTour ? tour?.steps[state.current.index] : undefined;
   cy.batch(() => {
     for (const n of state!.nodes) {
       const element = cy.getElementById(n.id);
       const order = tour ? tour.steps.flatMap((s, i) => (s === n.id ? [i + 1] : [])) : [];
       const review = n.reviewStates[selectedTour];
       const marker = review === "Reviewed here" ? "✓" : review === "Reviewed elsewhere" ? "↶" : "○";
-      element.data("label", `${marker} ${order.length > 0 ? `${order.join(", ")}. ${n.label}` : n.label}`);
+      element.data("label", `${marker} ${order.length > 0 ? `${order.join(", ")}. ` : ""}${markCore(n, n.label)}`);
       element.toggleClass("reviewedHere", review === "Reviewed here");
       element.toggleClass("reviewedElsewhere", review === "Reviewed elsewhere");
       element.toggleClass("dim", !!tour && order.length === 0);
-      element.toggleClass("current", n.id === current);
     }
     cy.edges().forEach((e) => {
       e.toggleClass("dim", !!tour && !(tour.steps.includes(e.source().id()) && tour.steps.includes(e.target().id())));
@@ -151,6 +151,7 @@ function showNode(id: string): void {
   };
   add("h2", node.label);
   add("div", node.file, "file");
+  if (node.classification) add("p", `Classification: ${classificationLabels[node.classification]}`);
   add("p", `${node.reviewStates[selectedTour]}${node.reviewedIn.length > 0 ? `\nReviewed in: ${node.reviewedIn.join(", ")}` : ""}`);
   add("p", node.remark);
   for (const e of state.edges.filter((e) => e.from === id)) {

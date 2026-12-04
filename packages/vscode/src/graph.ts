@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
+import type { NodeClassification } from "@flow-compare/core";
 import type { FlowSession, ReviewState } from "./session";
 
 export interface GraphState {
   title: string;
   multiRepo: boolean;
-  nodes: { id: string; repo: string; label: string; file: string; remark: string; reviewStates: Record<string, ReviewState>; reviewedIn: string[] }[];
+  nodes: { id: string; repo: string; label: string; file: string; remark: string; classification?: NodeClassification; reviewStates: Record<string, ReviewState>; reviewedIn: string[] }[];
   edges: { from: string; to: string; kind: string; remark: string }[];
   tours: { id: string; title: string; steps: string[] }[];
   current?: { tourId: string; index: number };
@@ -30,6 +31,7 @@ export function graphState(session: FlowSession): GraphState | undefined {
         label: n.label ?? n.file.split("/").pop()!,
         file: `${n.repo}:${n.file}`,
         remark: n.remark,
+        classification: n.classification,
         reviewStates,
         reviewedIn: session.reviewedIn(n),
       };
@@ -72,6 +74,7 @@ export class GraphPanel implements vscode.Disposable {
   body { margin: 0; padding: 0; height: 100vh; display: flex; flex-direction: column; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
   header { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--vscode-panel-border); }
   header h1 { font-size: 1em; margin: 0; flex: 1; }
+  .legend { color: var(--vscode-descriptionForeground); }
   select, button { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border); padding: 2px 4px; }
   main { flex: 1; display: flex; min-height: 0; }
   #graph { flex: 1; }
@@ -82,7 +85,7 @@ export class GraphPanel implements vscode.Disposable {
   #details .kind { font-style: italic; opacity: .8; }
 </style></head>
 <body>
-<header><h1 id="title"></h1><select id="tour"></select><button id="layout" title="Toggle layout direction">⇅</button></header>
+<header><h1 id="title"></h1><span class="legend">★ Core change</span><select id="tour"></select><button id="layout" title="Toggle layout direction">⇅</button></header>
 <main><div id="graph"></div><div id="details">Click a node to open its diff. Hover an edge to read its remark.</div></main>
 <script nonce="${nonce}" src="${script}"></script>
 </body></html>`;

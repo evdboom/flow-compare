@@ -72,6 +72,12 @@ describe("bundled agent instructions", () => {
       expect(JSON.parse(valid[0])).toMatchObject({ valid: true, counts: { files: 1, hunks: 1, nodes: 1 } });
 
       const loaded = await loadFlow(payload.file);
+      loaded.doc.nodes[0].classification = "core";
+      writeFileSync(payload.file, stringify(loaded.doc));
+      const classified = expectFallback(await client.callTool({ name: "validate_flow", arguments: { flowPath: payload.file } }));
+      expect(JSON.parse(classified[0])).toMatchObject({ valid: true, counts: { nodes: 1 } });
+      expect((await loadFlow(payload.file)).doc.nodes[0].classification).toBe("core");
+
       loaded.doc.nodes = [];
       writeFileSync(payload.file, stringify(loaded.doc));
       const invalid = expectFallback(await client.callTool({ name: "validate_flow", arguments: { flowPath: payload.file } }));

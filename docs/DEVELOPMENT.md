@@ -30,7 +30,7 @@ On Linux, run the integration tests under `xvfb-run -a` when a display server is
 
 Edit the canonical file, then rebuild. Do not edit the generated copy or maintain separate instruction text for MCP. Updating the extension distributes both versions together.
 
-`npm test` runs the core suite and CLI MCP integration tests. The MCP tests verify the complete instruction payload and fallback guidance without changing existing result payloads; the extension-host tests verify the registered skill file matches the canonical source.
+`npm test` runs the core suite, CLI MCP integration tests and graph focus tests. The MCP tests verify the complete instruction payload and fallback guidance without changing existing result payloads; the extension-host tests verify the registered skill file matches the canonical source.
 
 ## Dependabot automation
 

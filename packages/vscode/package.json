@@ -180,6 +180,7 @@
     }
   },
   "scripts": {
+    "test": "vitest run test/graph-focus.test.ts",
     "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --outfile=dist/extension.js && esbuild media/graph.ts --bundle --platform=browser --target=es2022 --format=iife --outfile=dist/graph.js && esbuild ../cli/src/cli.ts --bundle --platform=node --target=node20 --format=cjs --loader:.md=text --outfile=dist/cli.js && node -e \"const fs=require('node:fs');fs.mkdirSync('dist/skills/flow-compare',{recursive:true});fs.copyFileSync('../../skills/flow-compare/SKILL.md','dist/skills/flow-compare/SKILL.md')\"",
     "package": "vsce package --no-dependencies",
     "test:e2e": "esbuild test/e2e.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --outfile=dist-test/e2e.js && esbuild test/runTests.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist-test/runTests.js && node dist-test/runTests.js"

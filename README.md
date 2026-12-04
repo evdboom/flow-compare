@@ -10,6 +10,14 @@ A flow document describes three things:
 
 The extension includes a CLI, an MCP server and the bundled [flow-compare skill](skills/flow-compare/SKILL.md). The skill teaches an agent to turn a file-based draft into a coherent review tour; no manual skill copying is required.
 
+## See it in action
+
+This example follows a Bindery typography change through a guided tour and its relationships.
+
+![A Flow Compare tour opening a Bindery formatter diff in VS Code](docs/images/bindery-tour-diff.png)
+
+![The focused graph showing the selected formatter and its related tests](docs/images/bindery-graph.png)
+
 ## Install the extension
 
 You need VS Code 1.101 or later and Git. The installed extension uses VS Code's runtime for its CLI and MCP server; a separate Node.js installation is not required.

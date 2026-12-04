@@ -28,7 +28,7 @@ export async function runMcpServer(): Promise<void> {
 
   server.registerTool(
     "get_flow_format",
-    { description: "Returns the flow document format (*.flow.yaml), its validation rules and guidance for remarks. Read this before writing a flow. " + instructionFallback },
+    { description: "Returns the flow document format (*.flow.yaml), its validation rules, node classifications (core/supporting/context) and guidance for remarks. Read this before writing a flow. " + instructionFallback },
     async () => ({
       content: [
         { type: "text", text: format },
@@ -57,7 +57,7 @@ export async function runMcpServer(): Promise<void> {
     {
       description:
         "Writes a draft *.flow.yaml with one node per changed file (status: draft) to <repo>/.flow-compare/<head>.flow.yaml, a folder that ignores itself in git. " +
-        "The draft is complete but follows the diff, not the code flow: curate it (split nodes by hunks, add edges, tours and remarks), set status: curated, then validate_flow. " + instructionFallback,
+        "The draft is complete but follows the diff, not the code flow: curate it (split nodes by hunks, classify each node as core/supporting/context, add edges, tours and remarks), set status: curated, then validate_flow. " + instructionFallback,
       inputSchema: {
         repoPath: z.string().describe("Absolute path to the local clone (any directory inside it)"),
         base: z.string().describe("Target branch or ref, for example master"),

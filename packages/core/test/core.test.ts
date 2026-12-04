@@ -231,6 +231,7 @@ describe("createDraftFlow", () => {
     expect(checked.issues.map((i) => `${i.severity}:${i.code}`)).toEqual(["warning:draft"]);
     expect(checked.doc.repos[0]).toMatchObject({ path: "..", base: "main", head: "feature/x" });
     expect(checked.doc.nodes.map((n) => n.file)).toEqual(["src/a b.txt", "src/a-b.txt"]);
+    expect(checked.doc.nodes.every((n) => n.classification === undefined)).toBe(true);
     expect(new Set(checked.doc.nodes.map((n) => n.id)).size).toBe(2);
   });
 
@@ -283,6 +284,21 @@ describe("checkFlow", () => {
     const checked = await checkFlow(file);
     expect(checked.issues).toEqual([]);
     expect(checked.changes.get("app")!.map((f) => f.path)).toEqual(["a.txt"]);
+    expect(checked.doc.nodes[0].classification).toBeUndefined();
+  });
+
+  it.each(["core", "supporting", "context"])("loads and validates the %s node classification", async (classification) => {
+    const { file, flow } = await setup();
+    writeFileSync(file, stringify({ ...flow, nodes: [{ ...flow.nodes[0], classification }] }));
+    const checked = await checkFlow(file);
+    expect(checked.issues).toEqual([]);
+    expect(checked.doc.nodes[0].classification).toBe(classification);
+  });
+
+  it.each(["hot", "Core", "", null, 2])("rejects invalid node classification %s with its field path", async (classification) => {
+    const { file, flow } = await setup();
+    writeFileSync(file, stringify({ ...flow, nodes: [{ ...flow.nodes[0], classification }] }));
+    await expect(loadFlow(file)).rejects.toThrow("nodes.0.classification:");
   });
 
   it("warns when the head branch moved, but keeps validating the pinned diff", async () => {

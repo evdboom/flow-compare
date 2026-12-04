@@ -20,6 +20,16 @@ describe("graph tour focus", () => {
     expect(center).toHaveBeenLastCalledWith(cy.getElementById("first"));
   });
 
+  it("selects a clicked node without a tour and moves selection to the next click", () => {
+    const { cy } = graph();
+    focusNode(cy, "first");
+    expect(cy.nodes(":selected").map((n) => n.id())).toEqual(["first"]);
+    focusNode(cy, "second");
+    expect(cy.nodes(":selected").map((n) => n.id())).toEqual(["second"]);
+    focusNode(cy, "missing");
+    expect(cy.nodes(":selected").map((n) => n.id())).toEqual(["second"]);
+  });
+
   it("centers a new step and increases a tiny zoom", () => {
     const { cy, center, zoom } = graph();
     cy.zoom(0.1);
@@ -27,6 +37,7 @@ describe("graph tour focus", () => {
     expect(focusTourStep(cy, tours, { tourId: "route", index: 1 }, { tourId: "route", index: 0 })).toBe("second");
     expect(zoom).toHaveBeenCalledWith(0.8);
     expect(center).toHaveBeenCalledWith(cy.getElementById("second"));
+    expect(cy.nodes(":selected").map((n) => n.id())).toEqual(["second"]);
   });
 
   it("keeps the existing zoom when already readable", () => {

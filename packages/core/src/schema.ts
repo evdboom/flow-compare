@@ -44,6 +44,7 @@ export const nodeSchema = z
     /** Hunk ids from `collect`. Omit to cover the whole file. */
     hunks: z.array(z.string().min(1)).min(1).optional(),
     label: z.string().min(1).optional(),
+    classification: z.enum(["core", "supporting", "context"]).optional(),
     remark: z.string().min(1),
   })
   .strict();
@@ -93,6 +94,7 @@ export const flowSchema = z
 export type FlowDocument = z.infer<typeof flowSchema>;
 export type FlowRepo = z.infer<typeof repoSchema>;
 export type FlowNode = z.infer<typeof nodeSchema>;
+export type NodeClassification = NonNullable<FlowNode["classification"]>;
 export type FlowEdge = z.infer<typeof edgeSchema>;
 export type FlowTour = z.infer<typeof tourSchema>;
 export type EdgeKind = (typeof edgeKinds)[number];

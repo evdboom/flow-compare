@@ -8,15 +8,20 @@ A flow document describes three things:
 - **Edges:** relationships between nodes, with remarks explaining the calls, data or contracts that connect them.
 - **Tours:** ordered paths through the nodes, such as a request moving from UI to API to database.
 
+Node classifications identify the **Core** of the change, **Support** work
+that enables or verifies it, and related **Context**. A star before the name
+marks Core nodes in the list and graph, so the main change stands out from the
+plumbing around it.
+
 The extension includes a CLI, an MCP server and the bundled [flow-compare skill](skills/flow-compare/SKILL.md). The skill teaches an agent to turn a file-based draft into a coherent review tour; no manual skill copying is required.
 
 ## Example
 
-This example follows a typography change through a guided tour and its relationships.
+This example follows a typography change through a guided tour. Core nodes identify the formatter logic; Support nodes cover its regression tests.
 
 ![A Flow Compare tour opening a Bindery formatter diff in VS Code](docs/images/bindery-tour-diff.png)
 
-![The focused graph showing the selected formatter and its related tests](docs/images/bindery-graph.png)
+![The graph marks Core formatter logic with a star alongside Support regression tests](docs/images/bindery-graph.png)
 
 ## Install the extension
 
@@ -80,7 +85,7 @@ Existing personal or workspace copies are optional and can produce duplicate or 
 
    > Use the flow-compare skill to curate .flow-compare/feature-name.flow.yaml for review.
 
-   A draft has one node per file and `status: draft`. Curation groups changes by responsibility, explains their connections, orders the tours and validates the result before marking it `curated`.
+   A draft has one unclassified node per file and `status: draft`. Curation groups changes by responsibility, classifies each node, explains their connections, orders the tours and validates the result before marking it `curated`.
 
 4. Validate the document:
 
@@ -104,6 +109,20 @@ Diffs use the pinned commits, not the current working-tree contents. Use VS Code
 
 The view also lists nodes outside tours and validation problems. **Ignored** lists only entries whose files are not already represented by a node, because opening a node shows the whole-file diff. Its count includes only those visible entries, and the group disappears when there are none. Ignored hunks in a node's file retain a muted, dotted gutter marker and their ignore reason on hover; the flow YAML is unchanged. When the flow document changes on disk, the extension reloads it automatically.
 
+### Node classifications
+
+In the list and the graph, a star (★) before the node name marks Core nodes.
+Support and Context nodes have no marker; their classification appears in the tooltip and the
+graph's node details. The list icon always shows review state. The selected
+graph node has a focus-colored border, including in **All nodes**.
+
+Node classification is separate from review state. `core` marks the main
+behavior, logic or contract being changed; `supporting` marks work required
+to enable or verify it; `context` marks related explanatory changes. The
+optional `classification` field belongs to each node in the flow document.
+Omitting it leaves the node unclassified. Classification does not change
+tour order or recorded review progress. See [Node classifications](docs/FORMAT.md#node-classifications).
+
 ### Review states
 
 | Status icon | Label | Meaning |
@@ -118,7 +137,7 @@ Review state is stored in the VS Code workspace, separately for each flow docume
 
 Existing checkmarks without tour attribution appear as **Reviewed elsewhere**, with **Earlier review (tour not recorded)** in the tooltip. Nodes outside tours can be marked reviewed using their own inline action.
 
-The graph reflects review state for its selected tour: a checkmark and solid review border mean reviewed here; a history arrow and dashed border mean reviewed elsewhere. The node details show the status and review origins.
+The graph reflects review state for its selected tour: a checkmark and solid review border mean reviewed here; a history arrow and dashed border mean reviewed elsewhere. Selection overrides the border with the theme's focus color; the review marker remains visible. The node details show the status and review origins.
 
 ## CLI reference
 

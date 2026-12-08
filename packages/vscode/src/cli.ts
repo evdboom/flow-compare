@@ -22,7 +22,9 @@ export function registerCli(context: vscode.ExtensionContext): void {
     chmodSync(shim, 0o755);
   }
   context.environmentVariableCollection.description = "Adds the flow-compare CLI to PATH.";
-  context.environmentVariableCollection.prepend("PATH", bin + delimiter);
+  // Also re-apply via shell integration: some extensions (e.g. C# Dev Kit) *replace* PATH at
+  // process creation, which drops prepends applied at that same stage.
+  context.environmentVariableCollection.prepend("PATH", bin + delimiter, { applyAtProcessCreation: true, applyAtShellIntegration: true });
 
   const version = (context.extension.packageJSON as { version: string }).version;
   context.subscriptions.push(

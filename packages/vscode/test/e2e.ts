@@ -9,6 +9,16 @@ import { graphState, type GraphState } from "../src/graph";
 import { FlowSession } from "../src/session";
 import { FlowTree, type Item } from "../src/tree";
 
+async function waitFor<T>(read: () => T | undefined, message: string): Promise<T> {
+  const end = Date.now() + 5000;
+  while (Date.now() < end) {
+    const value = read();
+    if (value !== undefined) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(message);
+}
+
 class MemoryState implements vscode.Memento {
   private readonly values = new Map<string, unknown>();
 
@@ -373,7 +383,10 @@ tours:
   await testNodeClassifications(flowFile);
   await testNodeSelection(flowFile);
 
+  const placement = vscode.workspace.getConfiguration("flowCompare");
+  await placement.update("diffPlacement", "split", vscode.ConfigurationTarget.Global);
   await vscode.commands.executeCommand("flowCompare.openFlow", vscode.Uri.file(flowFile));
+  const graphGroup = await waitFor(() => vscode.window.tabGroups.all.find((group) => group.tabs.some((tab) => tab.input instanceof vscode.TabInputWebview)), "graph is open");
   const selectionSession = new FlowSession(new MemoryState());
   await selectionSession.load(flowFile);
   const selectionTree = new FlowTree(selectionSession);
@@ -382,12 +395,17 @@ tours:
   assert.ok(!vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => tab.input instanceof vscode.TabInputTextDiff)), "single tree click does not open a diff");
   await vscode.commands.executeCommand("flowCompare.selectNode", selectedStep);
   selectionSession.dispose();
-  assert.ok(vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => tab.input instanceof vscode.TabInputTextDiff)), "double-click opens a diff");
+  const diffGroup = await waitFor(() => vscode.window.tabGroups.all.find((group) => group.tabs.some((tab) => tab.input instanceof vscode.TabInputTextDiff)), "double-click opens a diff");
+  assert.notEqual(diffGroup.viewColumn, graphGroup.viewColumn, "diff opens beside the graph");
+  await vscode.commands.executeCommand("flowCompare.showGraph");
+  assert.ok(graphGroup.tabs.some((tab) => tab.input instanceof vscode.TabInputWebview), "showing the graph does not move it to the diff group");
   await vscode.commands.executeCommand("flowCompare.openStep", "ui-to-db", 0);
   await vscode.commands.executeCommand("flowCompare.next");
 
-  const tab = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input instanceof vscode.TabInputTextDiff && t.label.startsWith("Logic.Bereken"));
+  const tab = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input instanceof vscode.TabInputTextDiff);
   assert.ok(tab, "a diff tab is open");
+  assert.equal(tab.isPreview, true, "flow diffs use a reusable preview");
+  assert.equal(vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => tab.input instanceof vscode.TabInputTextDiff).length, 1, "tour navigation replaces the old diff");
   const input = tab.input as vscode.TabInputTextDiff;
   assert.equal(input.modified.scheme, "flow-compare");
   assert.equal(input.modified.path, "/Logic.cs");
@@ -414,7 +432,20 @@ tours:
   const added = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.label.startsWith("ctrl (Controller.cs)"));
   assert.ok(added, "previous step opens the added file");
   assert.equal((await vscode.workspace.openTextDocument((added.input as vscode.TabInputTextDiff).original)).getText(), "");
+  await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+  await waitFor(() => vscode.window.tabGroups.activeTabGroup.viewColumn === graphGroup.viewColumn ? true : undefined, "graph group receives focus");
+  await vscode.commands.executeCommand("flowCompare.openStep", "ui-to-db", 1);
+  assert.ok(graphGroup.tabs.some((tab) => tab.input instanceof vscode.TabInputWebview), "opening from the graph keeps it visible");
+  assert.equal(vscode.window.tabGroups.activeTabGroup.viewColumn, diffGroup.viewColumn, "opening from the graph reuses the existing diff split");
+  assert.equal(vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => tab.input instanceof vscode.TabInputTextDiff).length, 1, "opening from the graph replaces the previous diff");
 
+  await placement.update("diffPlacement", "overGraph", vscode.ConfigurationTarget.Global);
+  await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+  await waitFor(() => vscode.window.tabGroups.activeTabGroup.viewColumn === graphGroup.viewColumn ? true : undefined, "graph group receives focus again");
+  await vscode.commands.executeCommand("flowCompare.openStep", "ui-to-db", 0);
+  const graphTabGroup = vscode.window.tabGroups.all.find((group) => group.viewColumn === graphGroup.viewColumn);
+  assert.ok(graphTabGroup?.tabs.some((tab) => tab.input instanceof vscode.TabInputTextDiff), "overGraph opens the diff in the graph's group");
+  await placement.update("diffPlacement", undefined, vscode.ConfigurationTarget.Global);
 
   // The PATH shim runs the bundled CLI with VS Code's runtime.
   const bin = join(process.env.FLOW_COMPARE_E2E_USER_DATA!, "User", "globalStorage", "option-a.flow-compare-vscode", "bin");

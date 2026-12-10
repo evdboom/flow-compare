@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import type { NodeClassification } from "@flow-compare/core";
+import { graphLayout } from "./diff";
 import type { FlowSession, ReviewState } from "./session";
 
 export interface GraphState {
@@ -14,7 +15,7 @@ export interface GraphState {
   focusSelection?: boolean;
 }
 
-export type GraphMessage = { type: "ready" } | { type: "select" | "open"; id: string; tourId?: string };
+export type GraphMessage = { type: "ready" } | { type: "select" | "open"; id: string; tourId?: string } | { type: "width"; width: number };
 
 export function graphState(session: FlowSession): GraphState | undefined {
   const flow = session.flow;
@@ -59,12 +60,12 @@ export class GraphPanel implements vscode.Disposable {
 
   show(focusSelection = false): void {
     if (this.panel) {
-      this.panel.reveal(vscode.ViewColumn.Two, true);
+      this.panel.reveal(this.panel.viewColumn, true);
       if (focusSelection) this.post(true);
       return;
     }
     const dist = vscode.Uri.joinPath(this.extensionUri, "dist");
-    this.panel = vscode.window.createWebviewPanel("flowCompare.graph", "Flow graph", { viewColumn: vscode.ViewColumn.Two, preserveFocus: true }, {
+    this.panel = vscode.window.createWebviewPanel("flowCompare.graph", "Flow graph", { viewColumn: vscode.ViewColumn.Active, preserveFocus: true }, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: [dist],
@@ -95,6 +96,9 @@ export class GraphPanel implements vscode.Disposable {
 </body></html>`;
     this.panel.webview.onDidReceiveMessage((message: GraphMessage) => {
       if (message.type === "ready") this.post();
+      else if (message.type === "width") {
+        if (typeof message.width === "number" && message.width > 0) graphLayout.width = message.width;
+      }
       else if ((message.type === "select" || message.type === "open") && typeof message.id === "string" && this.session.node(message.id)) {
         this.select(message.id, message.tourId, message.type === "open");
       }

@@ -45,6 +45,7 @@ it("selects on tap, opens only on double-tap, and keeps selected details across 
   vi.stubGlobal("acquireVsCodeApi", () => ({ postMessage }));
   vi.stubGlobal("window", { innerWidth: 900, addEventListener: (name: string, callback: typeof render) => { if (name === "message") render = callback; } });
   await import("../media/graph.js");
+  expect(postMessage).toHaveBeenCalledWith({ type: "width", width: 900 });
   const state: GraphState = {
     title: "Review",
     multiRepo: false,

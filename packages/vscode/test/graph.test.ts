@@ -78,11 +78,18 @@ it("selects on tap, opens only on double-tap, and keeps selected details across 
   expect(center).toHaveBeenCalled();
   expect(details.children.some((element) => element.textContent === "second details")).toBe(true);
 
+  const tourState: GraphState = {
+    ...state,
+    selectedNode: "first",
+    tours: [{ id: "repeat", title: "Repeated step", steps: ["first", "first", "second"] }],
+    current: { tourId: "repeat", index: 0 },
+  };
+  render!({ data: tourState });
   cy.emit("tap");
   expect(cy.nodes(":selected").length).toBe(0);
-  render!({ data: { ...state, selectedNode: "second" } });
   cy.edges().emit("mouseover");
   expect(details.textContent).toContain("Edge details");
-  render!({ data: { ...state, selectedNode: "first" } });
+  render!({ data: { ...tourState, current: { tourId: "repeat", index: 1 } } });
   expect(cy.nodes(":selected").map((node) => node.id())).toEqual(["first"]);
+  expect(details.children.some((element) => element.textContent === "first details")).toBe(true);
 });

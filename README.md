@@ -100,12 +100,24 @@ Collection does not overwrite an existing document unless `--force` is supplied.
 ## Review in VS Code
 
 1. Run **Flow Compare: Open Flow Document**, or right-click a `*.flow.yaml` file and choose that command.
-2. In the **Flow** view, expand a tour and click a step to open its diff. The editor shows the whole file, highlights the node's selected hunks in the gutter and shows its remarks and relationships on hover.
+2. In the **Flow** view, expand a tour and click a step to select it and focus it in the graph. Double-click (or press **Enter**) to open its diff. The editor shows the whole file, highlights the node's selected hunks in the gutter and shows its remarks and relationships on hover.
 3. Use **Previous Step** and **Next Step** in the view title to walk the current tour.
-4. Use the graph to explore relationships. Select a tour to number its steps and dim the other nodes. Clicking a node opens its diff and centers it in the graph; navigating a tour centers the active step and shows its details. Hover an edge to read its remark.
+4. Use the graph to explore relationships. Select a tour to number its steps and dim the other nodes. Click a node to select it; double-click to open its diff. The selected node's details stay visible even when the pointer leaves it or crosses an edge. Click empty space in the graph to deselect; the selection returns when you select another node or step. Navigating a tour centers the active step and shows its details. While no node is selected, hover an edge to read its remark.
 5. Mark a step reviewed using its inline action or right-click menu. The view-title check action toggles review for the current step.
 
 Diffs use the pinned commits, not the current working-tree contents. Use VS Code's diff editor controls to switch between side-by-side and inline display.
+
+A diff opens in the active editor group, unless that group contains the graph. Double-clicking in the graph makes the graph's group active. In that case, `flowCompare.diffPlacement` decides where the diff opens:
+
+| Value | Placement |
+|---|---|
+| `auto` (default) | Reuse another editor group if one exists. Otherwise, split beside the graph when the graph is at least `flowCompare.splitMinWidth` pixels wide (default `1400`), or cover the graph when it is narrower, such as on a laptop. |
+| `split` | Keep the graph visible: reuse another editor group, or split beside the graph. |
+| `overGraph` | Open in the graph's group, covering the graph. |
+
+The graph opens in the active editor group and stays in its group when shown again.
+
+Diffs open as preview tabs, so each new diff replaces the previous one instead of adding a tab. This requires VS Code's **Workbench > Editor: Enable Preview** setting, which is on by default. Use **Keep Open** on a diff tab to retain it.
 
 The view also lists nodes outside tours and validation problems. **Ignored** lists only entries whose files are not already represented by a node, because opening a node shows the whole-file diff. Its count includes only those visible entries, and the group disappears when there are none. Ignored hunks in a node's file retain a muted, dotted gutter marker and their ignore reason on hover; the flow YAML is unchanged. When the flow document changes on disk, the extension reloads it automatically.
 

@@ -171,7 +171,7 @@ describe("collectChanges", () => {
     const head = r.commit("restore");
 
     expect(r.run("merge-base", base, head)).toBe(base);
-    await expect(collectChanges(r.dir, "main", head)).rejects.toThrow("No changes to collect between 'main'");
+    await expect(collectChanges(r.dir, base, head)).rejects.toThrow(`No changes to collect between '${base}' and '${head}'`);
   });
 });
 

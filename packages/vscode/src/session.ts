@@ -17,16 +17,18 @@ interface ReviewRecord {
 
 /** The loaded flow, the reviewer's position in a tour and persisted review state. */
 export class FlowSession implements vscode.Disposable {
-  private readonly changed = new vscode.EventEmitter<void>();
+  private readonly changed = new vscode.EventEmitter<"selection" | void>();
   readonly onDidChange = this.changed.event;
   private watcher: vscode.FileSystemWatcher | undefined;
   flow: CheckedFlow | undefined;
   position: StepPosition | undefined;
+  private selectedNodeId: string | undefined;
 
   constructor(private readonly state: vscode.Memento) {}
 
   async load(file: string): Promise<void> {
     this.flow = await checkFlow(file);
+    this.selectedNodeId = undefined;
     const tour = this.flow.doc.tours.find((t) => t.id === this.position?.tourId) ?? this.flow.doc.tours[0];
     this.position = tour ? { tourId: tour.id, index: Math.min(this.position?.tourId === tour.id ? this.position.index : 0, tour.steps.length - 1) } : undefined;
     this.watch(this.flow.file);
@@ -58,13 +60,15 @@ export class FlowSession implements vscode.Disposable {
   }
 
   currentNode(): FlowNode | undefined {
+    if (this.selectedNodeId) return this.node(this.selectedNodeId);
     const tour = this.flow?.doc.tours.find((t) => t.id === this.position?.tourId);
     return tour && this.position ? this.node(tour.steps[this.position.index]) : undefined;
   }
 
-  setPosition(position: StepPosition | undefined): void {
+  setPosition(position: StepPosition | undefined, nodeId?: string): void {
     this.position = position;
-    this.changed.fire();
+    this.selectedNodeId = nodeId;
+    this.changed.fire("selection");
   }
 
   /** Moves within the current tour; returns the new node or undefined at either end. */

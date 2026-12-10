@@ -222,6 +222,37 @@ async function testNodeClassifications(file: string): Promise<void> {
   }
 }
 
+async function testNodeSelection(file: string): Promise<void> {
+  const session = new FlowSession(new MemoryState());
+  try {
+    await session.load(file);
+    const tree = new FlowTree(session);
+    const first = tree.step("ui-to-db", 0);
+    const second = tree.step("ui-to-db", 1);
+    assert.ok(first && second);
+    let refreshes = 0;
+    tree.onDidChangeTreeData(() => refreshes++);
+    assert.equal(tree.activateNode(first), false, "single click only selects");
+    assert.equal(tree.activateNode(first), true, "second click opens the same step");
+    assert.equal(tree.activateNode(first), false, "a completed double-click resets activation");
+    assert.equal(tree.activateNode(second), false, "clicking a different row does not open it");
+    assert.deepEqual(session.position, { tourId: "ui-to-db", index: 1 });
+    assert.equal(graphState(session)?.selectedNode, "logic");
+    assert.equal(refreshes, 0, "selection must not rebuild the tree between clicks");
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    assert.equal(tree.activateNode(second), false, "a later click on the same row does not open it");
+
+    const loose: Item = { kind: "node", node: session.node("ctrl")! };
+    assert.equal(tree.activateNode(loose), false);
+    assert.equal(session.position, undefined);
+    assert.equal(session.currentNode()?.id, "ctrl");
+    assert.equal(graphState(session)?.selectedNode, "ctrl", "loose selection reaches the graph");
+    console.log("Node selection tests passed.");
+  } finally {
+    session.dispose();
+  }
+}
+
 async function testIgnoredEntries(file: string): Promise<void> {
   const session = new FlowSession(new MemoryState());
   const recorded: { uri?: vscode.Uri; selected: vscode.DecorationOptions[]; ignored: vscode.DecorationOptions[] } = { selected: [], ignored: [] };
@@ -340,11 +371,22 @@ tours:
   await testInvalidReviewSelection(flowFile);
   await testPrototypeTourId(flowFile);
   await testNodeClassifications(flowFile);
+  await testNodeSelection(flowFile);
 
   await vscode.commands.executeCommand("flowCompare.openFlow", vscode.Uri.file(flowFile));
+  const selectionSession = new FlowSession(new MemoryState());
+  await selectionSession.load(flowFile);
+  const selectionTree = new FlowTree(selectionSession);
+  const selectedStep = selectionTree.step("ui-to-db", 1)!;
+  await vscode.commands.executeCommand("flowCompare.selectNode", selectedStep);
+  assert.ok(!vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => tab.input instanceof vscode.TabInputTextDiff)), "single tree click does not open a diff");
+  await vscode.commands.executeCommand("flowCompare.selectNode", selectedStep);
+  selectionSession.dispose();
+  assert.ok(vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => tab.input instanceof vscode.TabInputTextDiff)), "double-click opens a diff");
+  await vscode.commands.executeCommand("flowCompare.openStep", "ui-to-db", 0);
   await vscode.commands.executeCommand("flowCompare.next");
 
-  const tab = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input instanceof vscode.TabInputTextDiff);
+  const tab = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input instanceof vscode.TabInputTextDiff && t.label.startsWith("Logic.Bereken"));
   assert.ok(tab, "a diff tab is open");
   const input = tab.input as vscode.TabInputTextDiff;
   assert.equal(input.modified.scheme, "flow-compare");
@@ -372,6 +414,7 @@ tours:
   const added = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.label.startsWith("ctrl (Controller.cs)"));
   assert.ok(added, "previous step opens the added file");
   assert.equal((await vscode.workspace.openTextDocument((added.input as vscode.TabInputTextDiff).original)).getText(), "");
+
 
   // The PATH shim runs the bundled CLI with VS Code's runtime.
   const bin = join(process.env.FLOW_COMPARE_E2E_USER_DATA!, "User", "globalStorage", "option-a.flow-compare-vscode", "bin");

@@ -10,9 +10,11 @@ export interface GraphState {
   edges: { from: string; to: string; kind: string; remark: string }[];
   tours: { id: string; title: string; steps: string[] }[];
   current?: { tourId: string; index: number };
+  selectedNode?: string;
+  focusSelection?: boolean;
 }
 
-export type GraphMessage = { type: "ready" } | { type: "open"; id: string; tourId?: string };
+export type GraphMessage = { type: "ready" } | { type: "select" | "open"; id: string; tourId?: string };
 
 export function graphState(session: FlowSession): GraphState | undefined {
   const flow = session.flow;
@@ -39,6 +41,7 @@ export function graphState(session: FlowSession): GraphState | undefined {
     edges: doc.edges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, remark: e.remark })),
     tours: doc.tours.map((t) => ({ id: t.id, title: t.title, steps: t.steps })),
     current: session.position,
+    selectedNode: session.currentNode()?.id,
   };
 }
 
@@ -49,14 +52,15 @@ export class GraphPanel implements vscode.Disposable {
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly session: FlowSession,
-    private readonly open: (id: string, tourId: string | undefined) => void,
+    private readonly select: (id: string, tourId: string | undefined, open: boolean) => void,
   ) {
     this.subscription = session.onDidChange(() => this.post());
   }
 
-  show(): void {
+  show(focusSelection = false): void {
     if (this.panel) {
       this.panel.reveal(vscode.ViewColumn.Two, true);
+      if (focusSelection) this.post(true);
       return;
     }
     const dist = vscode.Uri.joinPath(this.extensionUri, "dist");
@@ -86,20 +90,22 @@ export class GraphPanel implements vscode.Disposable {
 </style></head>
 <body>
 <header><h1 id="title"></h1><span class="legend">★ Core change</span><select id="tour"></select><button id="layout" title="Toggle layout direction">⇅</button></header>
-<main><div id="graph"></div><div id="details">Click a node to open its diff. Hover an edge to read its remark.</div></main>
+<main><div id="graph"></div><div id="details">Click a node to select it. Double-click to open its diff. Click empty space to deselect and hover an edge to read its remark.</div></main>
 <script nonce="${nonce}" src="${script}"></script>
 </body></html>`;
     this.panel.webview.onDidReceiveMessage((message: GraphMessage) => {
       if (message.type === "ready") this.post();
-      else if (message.type === "open" && typeof message.id === "string" && this.session.node(message.id)) this.open(message.id, message.tourId);
+      else if ((message.type === "select" || message.type === "open") && typeof message.id === "string" && this.session.node(message.id)) {
+        this.select(message.id, message.tourId, message.type === "open");
+      }
     });
     this.panel.onDidDispose(() => (this.panel = undefined));
   }
 
-  private post(): void {
+  private post(focusSelection = false): void {
     if (!this.panel) return;
     const state = graphState(this.session);
-    if (state) void this.panel.webview.postMessage(state);
+    if (state) void this.panel.webview.postMessage({ ...state, focusSelection });
   }
 
   dispose(): void {

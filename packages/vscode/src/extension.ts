@@ -32,15 +32,16 @@ export function activate(context: vscode.ExtensionContext): void {
     const item = position && tree.step(position.tourId, position.index);
     if (item && view.visible) void view.reveal(item, { select: true, focus: false });
   };
-  const graph = new GraphPanel(context.extensionUri, session, (id, tourId) => {
+  const graph = new GraphPanel(context.extensionUri, session, (id, tourId, open) => {
     const index = session.flow?.doc.tours.find((t) => t.id === tourId)?.steps.indexOf(id) ?? -1;
-    const run = tourId && index >= 0 ? openStep(tourId, index) : openLooseNode(id);
-    run.then(revealCurrent, report);
+    session.setPosition(tourId && index >= 0 ? { tourId, index } : undefined, id);
+    revealCurrent();
+    if (open) openNode(session, decorations, session.node(id)!).catch(report);
   });
   const openLooseNode = async (id: string) => {
     const node = session.node(id);
     if (node) {
-      session.setPosition(undefined);
+      session.setPosition(undefined, id);
       await openNode(session, decorations, node);
     }
   };
@@ -78,6 +79,16 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     command("flowCompare.reload", () => session.reload()),
     command("flowCompare.showGraph", () => graph.show()),
+    command("flowCompare.selectNode", async (item: Item) => {
+      const open = tree.activateNode(item);
+      graph.show(true);
+      if (open) await openNode(session, decorations, session.currentNode()!);
+    }),
+    command("flowCompare.openSelectedDiff", async () => {
+      const item = view.selection[0];
+      if (item?.kind === "step") await openStep(item.tour.id, item.index);
+      else if (item?.kind === "node") await openLooseNode(item.node.id);
+    }),
     command("flowCompare.openStep", async (tourId: string, index: number) => openStep(tourId, index)),
     command("flowCompare.openNode", openLooseNode),
     command("flowCompare.openIgnored", async (index: number) => {

@@ -17,12 +17,25 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
   private items = new Map<string, Item>();
+  private lastActivation: { id: string; time: number } | undefined;
 
   constructor(private readonly session: FlowSession) {
-    session.onDidChange(() => {
+    session.onDidChange((reason) => {
+      if (reason === "selection") return;
+      this.lastActivation = undefined;
       this.items.clear();
       this.changed.fire();
     });
+  }
+
+  activateNode(item: Item): boolean {
+    if (item.kind !== "step" && item.kind !== "node") throw new Error("Select a review step or node.");
+    const id = item.kind === "step" ? `step:${item.tour.id}:${item.index}` : `node:${item.node.id}`;
+    const time = Date.now();
+    const open = this.lastActivation?.id === id && time - this.lastActivation.time < 500;
+    this.lastActivation = open ? undefined : { id, time };
+    this.session.setPosition(item.kind === "step" ? { tourId: item.tour.id, index: item.index } : undefined, item.node.id);
+    return open;
   }
 
   /** Same instance for the same id, so `TreeView.reveal` can find the item. */
@@ -105,10 +118,7 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
         t.iconPath = new vscode.ThemeIcon(review === "Reviewed here" ? "check" : review === "Reviewed elsewhere" ? "history" : "circle-outline");
         t.contextValue = review === "Reviewed here" ? "reviewedHere" : "reviewPending";
         t.accessibilityInformation = { label: `${label}: ${classification ? `${classification}, ` : ""}${review}` };
-        t.command =
-          item.kind === "step"
-            ? { command: "flowCompare.openStep", title: "Open", arguments: [item.tour.id, item.index] }
-            : { command: "flowCompare.openNode", title: "Open", arguments: [node.id] };
+        t.command = { command: "flowCompare.selectNode", title: "Select", arguments: [item] };
         return t;
       }
       case "group": {

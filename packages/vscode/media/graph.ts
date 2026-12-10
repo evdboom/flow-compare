@@ -16,6 +16,8 @@ let direction: "LR" | "TB" = "LR";
 let selectedTour = "";
 let followedTour: string | undefined;
 let detailedNode: string | undefined;
+let deselected = false;
+const placeholder = "Click a node to select it. Double-click to open its diff. Click empty space to deselect and hover an edge to read its remark.";
 
 const cy = cytoscape({
   container: $("graph"),
@@ -78,6 +80,8 @@ function render(next: GraphState): void {
   const previousNode = state?.tours.find((tour) => tour.id === state?.current?.tourId)?.steps[state?.current?.index ?? -1];
   const currentNode = next.tours.find((tour) => tour.id === next.current?.tourId)?.steps[next.current?.index ?? -1];
   const previous = sameGraph && previousNode === currentNode ? state?.current : undefined;
+  // A canvas click clears the selection until the extension selects another node or asks to focus one.
+  if (deselected && (!sameGraph || next.focusSelection || next.selectedNode !== state?.selectedNode)) deselected = false;
   state = next;
   $("title").textContent = next.title;
 
@@ -104,10 +108,16 @@ function render(next: GraphState): void {
   }
   decorate();
   if (!sameGraph) layout();
-  const focused = focusTourStep(cy, next.tours, next.current, previous);
-  if (focused) {
-    detailedNode = focused;
-    showNode(focused);
+  if (deselected) return;
+  const focused = next.selectedNode !== detailedNode || !sameGraph ? focusTourStep(cy, next.tours, next.current, previous) : undefined;
+  const selected = next.selectedNode ?? focused;
+  if (selected) {
+    if (!focused && (selected !== detailedNode || !sameGraph || next.focusSelection)) focusNode(cy, selected);
+    detailedNode = selected;
+    showNode(selected);
+  } else if (detailedNode && !next.nodes.some((node) => node.id === detailedNode)) {
+    detailedNode = undefined;
+    $("details").textContent = placeholder;
   }
 }
 
@@ -166,13 +176,25 @@ function showNode(id: string): void {
 
 cy.on("tap", "node[label]", (event) => {
   const id = event.target.id() as string;
-  focusNode(cy, id);
+  cy.nodes().unselect();
+  event.target.select();
   detailedNode = id;
+  deselected = false;
   showNode(id);
-  vscodeApi.postMessage({ type: "open", id, tourId: selectedTour || undefined });
+  vscodeApi.postMessage({ type: "select", id, tourId: selectedTour || undefined });
+});
+cy.on("tap", (event) => {
+  if (event.target !== cy) return;
+  cy.nodes().unselect();
+  detailedNode = undefined;
+  deselected = true;
+  $("details").textContent = placeholder;
+});
+cy.on("dbltap", "node[label]", (event) => {
+  vscodeApi.postMessage({ type: "open", id: event.target.id(), tourId: selectedTour || undefined });
 });
 cy.on("mouseover", "edge", (event) => {
-  detailedNode = undefined;
+  if (detailedNode) return;
   const data = event.target.data() as { source: string; target: string; kind: string; remark: string };
   $("details").textContent = `${data.source} → ${data.target} (${data.kind})\n\n${data.remark}`;
 });

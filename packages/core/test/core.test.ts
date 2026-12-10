@@ -123,6 +123,56 @@ describe("collectChanges", () => {
     r.commit("base");
     await expect(collectChanges(r.dir, "--output=x", "main")).rejects.toThrow("Invalid git ref '--output=x'");
   });
+
+  it("compares tags and commit SHAs", async () => {
+    const r = repo();
+    r.write("a.txt", "a\n");
+    r.commit("v1");
+    r.run("tag", "v1");
+    r.write("b.txt", "b\n");
+    const head = r.commit("v2");
+    r.run("tag", "-a", "v2", "-m", "release 2");
+
+    const byTag = await collectChanges(r.dir, "v1", "v2");
+    const bySha = await collectChanges(r.dir, r.run("rev-parse", "v1"), head.slice(0, 7));
+
+    expect(byTag.headSha).toBe(head);
+    expect(byTag.files.map((f) => f.path)).toEqual(["b.txt"]);
+    expect(bySha).toEqual(byTag);
+  });
+
+  it("collects a merged pull request from its merge commit and rejects an already merged head", async () => {
+    const r = repo();
+    r.write("a.txt", "a\n");
+    r.commit("base");
+    r.run("checkout", "-q", "-b", "feature");
+    r.write("one.txt", "1\n");
+    r.commit("first");
+    r.write("two.txt", "2\n");
+    const head = r.commit("second");
+    r.run("checkout", "-q", "main");
+    r.write("main-only.txt", "x\n");
+    r.commit("main moves on");
+    r.run("merge", "-q", "--no-ff", "-m", "merge feature", "feature");
+
+    const merged = await collectChanges(r.dir, "main^1", "main");
+
+    expect(merged.files.map((f) => f.path)).toEqual(["one.txt", "two.txt"]);
+    await expect(collectChanges(r.dir, "main", head)).rejects.toThrow("No changes to collect between 'main'");
+  });
+
+  it("rejects commits with identical trees even when the head is not an ancestor of the base", async () => {
+    const r = repo();
+    r.write("a.txt", "a\n");
+    const base = r.commit("base");
+    r.write("a.txt", "temporary\n");
+    r.commit("change");
+    r.write("a.txt", "a\n");
+    const head = r.commit("restore");
+
+    expect(r.run("merge-base", base, head)).toBe(base);
+    await expect(collectChanges(r.dir, "main", head)).rejects.toThrow("No changes to collect between 'main'");
+  });
 });
 
 describe("validateFlow", () => {

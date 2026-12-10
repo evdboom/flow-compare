@@ -1,9 +1,9 @@
 # Flow document format (version 1)
 
-A flow document (`*.flow.yaml`) describes how the changes of one or more
-branches connect, so a reviewer can follow them in a logical order instead
-of alphabetically. `flow-compare validate` checks it deterministically
-against the real git diff.
+A flow document (`*.flow.yaml`) describes how the changes between a base and
+a head revision (branch, tag or commit) in one or more repositories connect,
+so a reviewer can follow them in a logical order instead of alphabetically.
+`flow-compare validate` checks it deterministically against the real git diff.
 
 ```yaml
 version: 1
@@ -13,8 +13,8 @@ status: curated             # draft (from collect) | curated (refined into the c
 repos:
   - id: socrates            # used by nodes and ignored entries
     path: .                 # local clone, absolute or relative to this file
-    base: master            # branch the change targets
-    head: feature/x         # branch under review
+    base: master            # branch, tag or commit the change targets
+    head: feature/x         # branch, tag or commit under review
     baseSha: <40 hex>       # merge base of base and head (from collect)
     headSha: <40 hex>       # head commit (from collect)
 nodes:
@@ -96,7 +96,8 @@ reorder tours, change hunk coverage or invalidate recorded reviews.
 - When present, node `classification` must be `core`, `supporting` or `context`.
 - Warning `draft` while `status` is `draft`.
 - Warning when `head` moved or the merge base with `base` changed since the
-  SHAs were pinned. The diff is always taken at the pinned SHAs.
+  SHAs were pinned. A `head` given as a commit SHA never moves; a tag moves
+  only when it is re-created. The diff is always taken at the pinned SHAs.
 
 ## Hunk ids
 

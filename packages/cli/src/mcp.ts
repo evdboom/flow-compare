@@ -45,8 +45,8 @@ export async function runMcpServer(): Promise<void> {
         "Returns baseSha/headSha for the repos entry and hunk ids for nodes. Use `git diff <baseSha> <headSha>` to read the code itself. " + instructionFallback,
       inputSchema: {
         repoPath: z.string().describe("Absolute path to the local clone (any directory inside it)"),
-        base: z.string().describe("Target branch or ref, for example master"),
-        head: z.string().optional().describe("Branch or ref under review; defaults to the current branch"),
+        base: z.string().describe("Target branch, tag or commit, for example master; for a merged pull request use base <merge>^1 and head <merge>"),
+        head: z.string().optional().describe("Branch, tag or commit under review, for example a merge commit; defaults to the current branch"),
       },
     },
     async ({ repoPath, base, head }) => json(await collectSummary(repoPath, base, head)),
@@ -60,8 +60,8 @@ export async function runMcpServer(): Promise<void> {
         "The draft is complete but follows the diff, not the code flow: curate it (split nodes by hunks, classify each node as core/supporting/context, add edges, tours and remarks), set status: curated, then validate_flow. " + instructionFallback,
       inputSchema: {
         repoPath: z.string().describe("Absolute path to the local clone (any directory inside it)"),
-        base: z.string().describe("Target branch or ref, for example master"),
-        head: z.string().optional().describe("Branch or ref under review; defaults to the current branch"),
+        base: z.string().describe("Target branch, tag or commit, for example master; for a merged pull request use base <merge>^1 and head <merge>"),
+        head: z.string().optional().describe("Branch, tag or commit under review, for example a merge commit; defaults to the current branch"),
         force: z.boolean().optional().describe("Overwrite an existing flow file; this discards curation done in it"),
       },
     },

@@ -17,6 +17,8 @@ flow-compare collect [repoPath] --base <ref> [--head <ref>] --json   # changes a
 flow-compare validate <file.flow.yaml>
 ```
 
+`base` and `head` accept a branch, tag or commit. For a pull request that is already merged, use base `<merge>^1` and head `<merge>` (merge or squash commit); for a rebase merge, use the commit before the first rebased commit as base.
+
 If neither the MCP server nor the CLI is available (command not found),stop and tell the user how to install `flow-compare` using the README's installation instructions. If collection or validation fails to run, report the error and stop; never hand-write hunk ids or mark the document `curated` without successful validation.
 
 ## Steps

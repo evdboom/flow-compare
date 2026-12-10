@@ -81,7 +81,8 @@ function render(next: GraphState): void {
   const currentNode = next.tours.find((tour) => tour.id === next.current?.tourId)?.steps[next.current?.index ?? -1];
   const previous = sameGraph && previousNode === currentNode ? state?.current : undefined;
   // A canvas click clears the selection until the extension selects another node or asks to focus one.
-  if (deselected && (!sameGraph || next.focusSelection || next.selectedNode !== state?.selectedNode)) deselected = false;
+  const positionChanged = state?.current?.tourId !== next.current?.tourId || state?.current?.index !== next.current?.index;
+  if (deselected && (!sameGraph || next.focusSelection || next.selectedNode !== state?.selectedNode || positionChanged)) deselected = false;
   state = next;
   $("title").textContent = next.title;
 

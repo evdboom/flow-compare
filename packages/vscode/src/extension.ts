@@ -11,6 +11,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const decorations = new HunkDecorations();
   const tree = new FlowTree(session);
   const view = vscode.window.createTreeView("flowCompare.flow", { treeDataProvider: tree, showCollapseAll: true });
+  let openFocusedTreeItem = false;
 
   const report = (error: unknown) => void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
   const command = (id: string, run: (...args: any[]) => unknown) =>
@@ -82,12 +83,15 @@ export function activate(context: vscode.ExtensionContext): void {
     command("flowCompare.selectNode", async (item: Item) => {
       const open = tree.activateNode(item);
       graph.show(true);
-      if (open) await openNode(session, decorations, session.currentNode()!);
+      if (open || openFocusedTreeItem) await openNode(session, decorations, session.currentNode()!);
     }),
     command("flowCompare.openSelectedDiff", async () => {
-      const item = view.selection[0];
-      if (item?.kind === "step") await openStep(item.tour.id, item.index);
-      else if (item?.kind === "node") await openLooseNode(item.node.id);
+      openFocusedTreeItem = true;
+      try {
+        await vscode.commands.executeCommand("list.select");
+      } finally {
+        openFocusedTreeItem = false;
+      }
     }),
     command("flowCompare.openStep", async (tourId: string, index: number) => openStep(tourId, index)),
     command("flowCompare.openNode", openLooseNode),

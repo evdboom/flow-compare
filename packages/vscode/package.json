@@ -24,6 +24,32 @@
     "workspaceContains:**/*.flow.yaml"
   ],
   "contributes": {
+    "configuration": {
+      "title": "Flow Compare",
+      "properties": {
+        "flowCompare.diffPlacement": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "split",
+            "overGraph"
+          ],
+          "enumDescriptions": [
+            "Reuse an existing split. Otherwise split beside the graph when it is at least `#flowCompare.splitMinWidth#` pixels wide, or open over it when narrower.",
+            "Keep the graph visible: reuse another editor group or split beside the graph.",
+            "Open in the graph's editor group, covering the graph."
+          ],
+          "default": "auto",
+          "markdownDescription": "Where diffs open while the graph's editor group is focused. When another editor group is focused, diffs open there."
+        },
+        "flowCompare.splitMinWidth": {
+          "type": "number",
+          "default": 1400,
+          "minimum": 0,
+          "markdownDescription": "Minimum graph width, in pixels, at which `auto` `#flowCompare.diffPlacement#` opens diffs in a split."
+        }
+      }
+    },
     "keybindings": [
       {
         "command": "flowCompare.openSelectedDiff",

@@ -2,8 +2,32 @@ import * as vscode from "vscode";
 import { showFile, type FlowNode, type Hunk } from "@flow-compare/core";
 import type { FlowSession } from "./session";
 import { classificationLabels } from "./classification";
+import { chooseDiffGroup, type DiffPlacement } from "./placement";
 
 export const scheme = "flow-compare";
+
+/** Last non-zero width of the graph webview, as reported by the graph panel. */
+export const graphLayout: { width?: number } = {};
+
+function diffViewColumn(): vscode.ViewColumn {
+  const groups = vscode.window.tabGroups;
+  const hasGraph = (group: vscode.TabGroup) => group.tabs.some((tab) =>
+    tab.input instanceof vscode.TabInputWebview &&
+    (tab.input.viewType === "flowCompare.graph" || tab.input.viewType === "mainThreadWebview-flowCompare.graph"));
+  const other = groups.all.find((group) => !hasGraph(group) && group.tabs.some((tab) =>
+    tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.scheme === scheme))
+    ?? groups.all.find((group) => !hasGraph(group));
+  const config = vscode.workspace.getConfiguration("flowCompare");
+  const choice = chooseDiffGroup({
+    mode: config.get<DiffPlacement>("diffPlacement", "auto"),
+    activeHasGraph: hasGraph(groups.activeTabGroup),
+    hasOtherGroup: !!other,
+    graphWidth: graphLayout.width,
+    splitMinWidth: config.get<number>("splitMinWidth", 1400),
+  });
+  if (choice === "other" && other) return other.viewColumn;
+  return choice === "beside" ? vscode.ViewColumn.Beside : groups.activeTabGroup.viewColumn;
+}
 
 /** Serves file content at a pinned commit; an empty sha stands for the missing side of an added or deleted file. */
 export class GitContentProvider implements vscode.TextDocumentContentProvider {
@@ -94,8 +118,8 @@ export async function openChange(
   });
   decorations.set(deleted ? left : right, ranges.map((range) => ({ range, hoverMessage: target.hover })), ignoredOptions);
   await vscode.commands.executeCommand("vscode.diff", left, right, `${target.title} (${file.path})`, {
-    preview: false,
-    viewColumn: vscode.ViewColumn.One,
+    preview: true,
+    viewColumn: diffViewColumn(),
     selection: ranges[0] ? new vscode.Range(ranges[0].start, ranges[0].start) : undefined,
   });
 }

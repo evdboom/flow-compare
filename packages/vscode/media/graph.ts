@@ -207,4 +207,9 @@ $("layout").addEventListener("click", () => {
   layout();
 });
 window.addEventListener("message", (event: MessageEvent<GraphState>) => render(event.data));
+const reportWidth = () => {
+  if (window.innerWidth > 0) vscodeApi.postMessage({ type: "width", width: window.innerWidth });
+};
+window.addEventListener("resize", reportWidth);
+reportWidth();
 vscodeApi.postMessage({ type: "ready" });

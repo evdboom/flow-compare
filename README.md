@@ -1,6 +1,6 @@
 # Flow Compare
 
-Flow Compare is a VS Code extension for reviewing committed branch changes in the order the code flows, rather than alphabetically by filename. It shows a graph, guided review tours and Git diffs at the commits recorded in a `*.flow.yaml` document.
+Flow Compare is a VS Code extension for reviewing committed changes between branches, tags or commits in the order the code flows, rather than alphabetically by filename. It shows a graph, guided review tours and Git diffs at the commits recorded in a `*.flow.yaml` document.
 
 A flow document describes three things:
 
@@ -71,7 +71,7 @@ Existing personal or workspace copies are optional and can produce duplicate or 
 
 ## Prepare a review
 
-1. Open the repository to review in VS Code and check out the branch under review. Collection uses committed changes, not uncommitted working-tree edits.
+1. Open the repository to review in VS Code and check out the branch under review, or name it with `--head` (see [Compare tags, commits or a merged pull request](#compare-tags-commits-or-a-merged-pull-request)). Collection uses committed changes, not uncommitted working-tree edits.
 2. In a new integrated terminal, collect a draft against the target branch:
 
    ```powershell
@@ -96,6 +96,28 @@ Existing personal or workspace copies are optional and can produce duplicate or 
    Have the agent resolve validation errors. A draft warning means the document has not been curated yet. A stale warning means the branch has moved; refresh the recorded commits and hunks before continuing the review.
 
 Collection does not overwrite an existing document unless `--force` is supplied. Keep an already curated document and ask the agent to reconcile new changes rather than replacing its review structure.
+
+### Compare tags, commits or a merged pull request
+
+`--base` and `--head` accept any Git revision: a branch, a tag, a full or abbreviated commit SHA or an expression such as `abc1234^1`. The head does not need to be checked out. Collection compares the head with the merge base of base and head, as a pull request does:
+
+```powershell
+flow-compare collect --base v1.2.0 --head v1.3.0
+```
+
+When the target branch already contains the head, for example after a pull request has been merged, there are no changes to compare. Collection then stops with an error rather than writing an empty draft. To review a merged pull request, compare the commits that the merge put on the target branch:
+
+| Merge method | Command | Result |
+|---|---|---|
+| Merge commit | `flow-compare collect --base <merge>^1 --head <merge>` | All commits of the pull request. |
+| Squash | `flow-compare collect --base <squash>^1 --head <squash>` | The single squash commit, which contains the whole pull request. |
+| Rebase | `flow-compare collect --base <commit before the first rebased commit> --head <last rebased commit>` | All rebased commits. |
+
+`<merge>` and `<squash>` are the commit that the merge created on the target branch. `^1` is its first parent: the target branch just before the merge. A rebase merge creates one commit per pull-request commit, so `<last rebased commit>^1` as base would show only the last one.
+
+The document is named after the head as given, for example `.flow-compare/v1.3.0.flow.yaml`. A full commit SHA is shortened to its first 12 characters.
+
+The stale warning resolves `head` and the merge base again. A commit SHA always resolves to the same commit and a tag changes only when it is re-created. A branch used as base can still change the merge base: when a reviewed head is later merged into that branch, the document becomes stale. A merged pull request reviewed with base `<merge>^1` and head `<merge>` does not become stale.
 
 ## Review in VS Code
 
@@ -160,7 +182,7 @@ flow-compare validate <flow.yaml> [--json]
 flow-compare mcp
 ```
 
-- `repoPath` defaults to the current directory. `--head` selects a branch or commit instead of the checked-out head.
+- `repoPath` defaults to the current directory. `--base` and `--head` accept a branch, tag or commit; `--head` defaults to the checked-out branch, or the commit when HEAD is detached.
 - `--out` chooses an output location; outside the default folder, collection does not create a `.gitignore`.
 - `collect --json` prints changed files and hunk IDs without writing a document.
 - `validate` exits with code 1 when the document has errors.

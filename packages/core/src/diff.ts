@@ -61,7 +61,14 @@ export async function diffCommits(cwd: string, baseSha: string, headSha: string)
 export async function collectChanges(cwd: string, base: string, head: string): Promise<RepoChanges> {
   const headSha = await resolveCommit(cwd, head);
   const baseSha = await mergeBase(cwd, base, headSha);
-  return { baseSha, headSha, files: await diffCommits(cwd, baseSha, headSha) };
+  const files = await diffCommits(cwd, baseSha, headSha);
+  if (files.length === 0) {
+    throw new Error(
+      `No changes to collect between '${base}' and '${head}'. ` +
+        `To review a merged pull request, use its merge commit: base '<merge>^1', head '<merge>'.`,
+    );
+  }
+  return { baseSha, headSha, files };
 }
 
 const hunkHeader = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;

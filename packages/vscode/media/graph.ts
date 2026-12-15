@@ -15,12 +15,14 @@ let state: GraphState | undefined;
 let direction: "LR" | "TB" = "LR";
 let selectedTour = "";
 let followedTour: string | undefined;
-let detailedNode: string | undefined;
-let deselected = false;
-const placeholder = "Click a node to select it. Double-click to open its diff. Click empty space to deselect and hover an edge to read its remark.";
+let localSelection = false;
+const interactive = "node[label], edge";
+const graphHelp = $("details").textContent;
 
 const cy = cytoscape({
   container: $("graph"),
+  autounselectify: true,
+  boxSelectionEnabled: false,
   wheelSensitivity: 0.3,
   style: [
     {
@@ -44,7 +46,8 @@ const cy = cytoscape({
     { selector: "node.reviewedHere", style: { "border-color": css("--vscode-testing-iconPassed"), "border-width": 2 } },
     { selector: "node.reviewedElsewhere", style: { "border-color": css("--vscode-descriptionForeground"), "border-style": "dashed", "border-width": 2 } },
     { selector: "node.dim, edge.dim", style: { opacity: 0.25 } },
-    { selector: "node:selected", style: { "border-color": css("--vscode-focusBorder"), "border-style": "solid", "border-width": 3 } },
+    { selector: ".selected", style: { opacity: 1 } },
+    { selector: "node.selected", style: { "border-color": css("--vscode-focusBorder"), "border-style": "solid", "border-width": 3 } },
     { selector: ":parent", style: { label: "data(id)", "text-valign": "top", "background-opacity": 0.04, "border-style": "dashed", color: css("--vscode-descriptionForeground") } },
     {
       selector: "edge",
@@ -54,6 +57,7 @@ const cy = cytoscape({
         color: css("--vscode-descriptionForeground"),
         "text-background-color": css("--vscode-editor-background"),
         "text-background-opacity": 1,
+        "text-events": "yes",
         width: 1.5,
         "curve-style": "bezier",
         "target-arrow-shape": "triangle",
@@ -62,6 +66,7 @@ const cy = cytoscape({
       },
     },
     { selector: "edge.tests, edge.documents", style: { "line-style": "dashed" } },
+    { selector: "edge.selected", style: { width: 3, "line-color": css("--vscode-focusBorder"), "target-arrow-color": css("--vscode-focusBorder") } },
   ],
 });
 
@@ -80,9 +85,10 @@ function render(next: GraphState): void {
   const previousNode = state?.tours.find((tour) => tour.id === state?.current?.tourId)?.steps[state?.current?.index ?? -1];
   const currentNode = next.tours.find((tour) => tour.id === next.current?.tourId)?.steps[next.current?.index ?? -1];
   const previous = sameGraph && previousNode === currentNode ? state?.current : undefined;
-  // A canvas click clears the selection until the extension selects another node or asks to focus one.
+  const previousSelection = cy.nodes(".selected").first().id();
+  // Edge selections and deselection stay local until the extension requests a different graph position.
   const positionChanged = state?.current?.tourId !== next.current?.tourId || state?.current?.index !== next.current?.index;
-  if (deselected && (!sameGraph || next.focusSelection || next.selectedNode !== state?.selectedNode || positionChanged)) deselected = false;
+  if (!sameGraph || next.focusSelection || next.selectedNode !== state?.selectedNode || positionChanged) localSelection = false;
   state = next;
   $("title").textContent = next.title;
 
@@ -104,22 +110,18 @@ function render(next: GraphState): void {
     cy.add(
       next.edges
         .filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to)
-        .map((e, i) => ({ data: { id: `e${i}`, source: e.from, target: e.to, kind: e.kind, remark: e.remark }, classes: e.kind })),
+        .map((e, i) => ({ data: { id: `edge:${i}`, source: e.from, target: e.to, kind: e.kind, remark: e.remark }, classes: e.kind })),
     );
   }
   decorate();
   if (!sameGraph) layout();
-  if (deselected) return;
-  const focused = next.selectedNode !== detailedNode || !sameGraph ? focusTourStep(cy, next.tours, next.current, previous) : undefined;
-  const selected = next.selectedNode ?? focused;
-  if (selected) {
-    if (!focused && (selected !== detailedNode || !sameGraph || next.focusSelection)) focusNode(cy, selected);
-    detailedNode = selected;
-    showNode(selected);
-  } else if (detailedNode && !next.nodes.some((node) => node.id === detailedNode)) {
-    detailedNode = undefined;
-    $("details").textContent = placeholder;
+  if (!localSelection) {
+    const focused = next.selectedNode !== previousSelection || !sameGraph ? focusTourStep(cy, next.tours, next.current, previous) : undefined;
+    const selected = next.selectedNode ?? focused;
+    if (selected && !focused && (selected !== previousSelection || !sameGraph || next.focusSelection)) focusNode(cy, selected);
+    selectElement(cy.getElementById(selected ?? previousSelection ?? ""));
   }
+  showDetails();
 }
 
 function layout(): void {
@@ -144,8 +146,28 @@ function decorate(): void {
     cy.edges().forEach((e) => {
       e.toggleClass("dim", !!tour && !(tour.steps.includes(e.source().id()) && tour.steps.includes(e.target().id())));
     });
-    if (detailedNode) showNode(detailedNode);
   });
+}
+
+function selectElement(element?: cytoscape.SingularElementArgument | cytoscape.CollectionReturnValue): void {
+  cy.elements(".selected").removeClass("selected");
+  element?.addClass("selected");
+}
+
+function showDetails(): void {
+  const element = cy.elements(".selected").first();
+  if (element.empty()) {
+    $("details").textContent = graphHelp;
+  } else if (element.isNode()) {
+    showNode(element.id());
+  } else {
+    showEdge(element);
+  }
+}
+
+function showEdge(edge: cytoscape.SingularElementArgument): void {
+  const { source, target, kind, remark } = edge.data() as { source: string; target: string; kind: string; remark: string };
+  $("details").textContent = `${source} → ${target} (${kind})\n\n${remark}`;
 }
 
 function showNode(id: string): void {
@@ -175,33 +197,27 @@ function showNode(id: string): void {
   }
 }
 
-cy.on("tap", "node[label]", (event) => {
-  const id = event.target.id() as string;
-  cy.nodes().unselect();
-  event.target.select();
-  detailedNode = id;
-  deselected = false;
-  showNode(id);
-  vscodeApi.postMessage({ type: "select", id, tourId: selectedTour || undefined });
-});
+function interactiveTarget(target: cytoscape.SingularElementArgument | cytoscape.Core): cytoscape.SingularElementArgument | undefined {
+  return "is" in target && target.is(interactive) ? target : undefined;
+}
+
 cy.on("tap", (event) => {
-  if (event.target !== cy) return;
-  cy.nodes().unselect();
-  detailedNode = undefined;
-  deselected = true;
-  $("details").textContent = placeholder;
+  const element = interactiveTarget(event.target);
+  selectElement(element);
+  localSelection = !element?.isNode();
+  showDetails();
+  if (element?.isNode()) vscodeApi.postMessage({ type: "select", id: element.id(), tourId: selectedTour || undefined });
 });
 cy.on("dbltap", "node[label]", (event) => {
   vscodeApi.postMessage({ type: "open", id: event.target.id(), tourId: selectedTour || undefined });
 });
 cy.on("mouseover", "edge", (event) => {
-  if (detailedNode) return;
-  const data = event.target.data() as { source: string; target: string; kind: string; remark: string };
-  $("details").textContent = `${data.source} → ${data.target} (${data.kind})\n\n${data.remark}`;
+  if (cy.elements(".selected").empty()) showEdge(event.target);
 });
 $("tour").addEventListener("change", (event) => {
   selectedTour = (event.target as HTMLSelectElement).value;
   decorate();
+  showDetails();
 });
 $("layout").addEventListener("click", () => {
   direction = direction === "LR" ? "TB" : "LR";

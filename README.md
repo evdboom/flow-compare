@@ -121,7 +121,7 @@ The stale warning resolves `head` and the merge base again. A commit SHA always 
 
 ## Review in VS Code
 
-1. Run **Flow Compare: Open Flow Document**, or right-click a `*.flow.yaml` file and choose that command.
+1. Run **Flow Compare: Open Flow Document**, or right-click a `*.flow.yaml` file and choose that command. Opening `feature-name.flow.yaml` sets the sidebar title to **Flow Compare: feature-name**.
 2. In the **Flow** view, expand a tour and click a step to select it and focus it in the graph. Double-click (or press **Enter**) to open its diff. The editor shows the whole file, highlights the node's selected hunks in the gutter and shows its remarks and relationships on hover.
 3. Use **Previous Step** and **Next Step** in the view title to walk the current tour.
 4. Use the graph to explore relationships. Select a tour to number its steps and dim the other nodes. Click a node to select it; double-click to open its diff. The selected node's details stay visible even when the pointer leaves it or crosses an edge. Click empty space in the graph to deselect; the selection returns when you select another node or step. Navigating a tour centers the active step and shows its details. While no node is selected, hover an edge to read its remark.

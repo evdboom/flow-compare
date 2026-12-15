@@ -70,9 +70,9 @@ it("selects on tap, opens only on double-tap, and keeps selected node details ac
   expect(cy.elements(".selected").map((node) => node.id())).toEqual(["first"]);
   expect(details.children.some((element) => element.textContent === "first details")).toBe(true);
   const selectedDetails = details.children;
-  cy.edges().emit("mouseover");
+  cy.edges().emit("mousemove");
+  expect(cy.edges(".hovered").length).toBe(1);
   expect(details.children).toBe(selectedDetails);
-  expect(details.textContent).not.toContain("Edge details");
   render!({ data: { ...state, selectedNode: "first" } });
   expect(center).not.toHaveBeenCalled(); // Keep the node under the pointer for the second click.
   cy.getElementById("first").emit("dbltap");
@@ -86,14 +86,21 @@ it("selects on tap, opens only on double-tap, and keeps selected node details ac
   expect(details.children.some((element) => element.textContent === "second details")).toBe(true);
 });
 
-it("clears selection and allows edge previews after tapping a repository group", async () => {
+it("clears selection on a repository group and previews edges and nodes until the pointer leaves", async () => {
   const { cy, details, render, state } = await setup();
   render({ data: { ...state, selectedNode: "first" } });
   cy.getElementById("repo:first").emit("tap");
   expect(cy.elements(".selected").empty()).toBe(true);
   expect(details.textContent).toBe("Graph help");
-  cy.edges().emit("mouseover");
+  cy.edges().emit("mousemove");
+  expect(cy.edges(".hovered").length).toBe(1);
   expect(details.textContent).toContain("Edge details");
+  cy.getElementById("second").emit("mousemove");
+  expect(cy.elements(".hovered").map((element) => element.id())).toEqual(["second"]);
+  expect(details.textContent).toContain("second details");
+  cy.emit("mouseout");
+  expect(cy.elements(".hovered").empty()).toBe(true);
+  expect(details.textContent).toBe("Graph help");
 });
 
 it("pins edge details until clicking the background or navigating a tour", async () => {
@@ -110,6 +117,7 @@ it("pins edge details until clicking the background or navigating a tour", async
   edge.emit("tap");
   expect(cy.elements(".selected").map((element) => element.id())).toEqual([edge.id()]);
   expect(postMessage).not.toHaveBeenCalled();
+  cy.getElementById("second").emit("mousemove");
   expect(details.textContent).toContain("Edge details");
   render({ data: tourState });
   expect(edge.hasClass("selected")).toBe(true);

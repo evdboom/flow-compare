@@ -16,6 +16,7 @@ let direction: "LR" | "TB" = "LR";
 let selectedTour = "";
 let followedTour: string | undefined;
 let localSelection = false;
+let hovered: cytoscape.SingularElementArgument | undefined;
 const interactive = "node[label], edge";
 const graphHelp = $("details").textContent;
 
@@ -46,7 +47,7 @@ const cy = cytoscape({
     { selector: "node.reviewedHere", style: { "border-color": css("--vscode-testing-iconPassed"), "border-width": 2 } },
     { selector: "node.reviewedElsewhere", style: { "border-color": css("--vscode-descriptionForeground"), "border-style": "dashed", "border-width": 2 } },
     { selector: "node.dim, edge.dim", style: { opacity: 0.25 } },
-    { selector: ".selected", style: { opacity: 1 } },
+    { selector: ".selected, .hovered", style: { opacity: 1 } },
     { selector: "node.selected", style: { "border-color": css("--vscode-focusBorder"), "border-style": "solid", "border-width": 3 } },
     { selector: ":parent", style: { label: "data(id)", "text-valign": "top", "background-opacity": 0.04, "border-style": "dashed", color: css("--vscode-descriptionForeground") } },
     {
@@ -67,6 +68,7 @@ const cy = cytoscape({
     },
     { selector: "edge.tests, edge.documents", style: { "line-style": "dashed" } },
     { selector: "edge.selected", style: { width: 3, "line-color": css("--vscode-focusBorder"), "target-arrow-color": css("--vscode-focusBorder") } },
+    { selector: ".hovered", style: { "overlay-color": css("--vscode-focusBorder"), "overlay-opacity": 0.2, "overlay-padding": 5 } },
   ],
 });
 
@@ -104,6 +106,7 @@ function render(next: GraphState): void {
 
   if (!sameGraph) {
     const ids = new Set(next.nodes.map((n) => n.id));
+    hovered = undefined;
     cy.elements().remove();
     if (next.multiRepo) cy.add([...new Set(next.nodes.map((n) => n.repo))].map((repo) => ({ data: { id: `repo:${repo}` } })));
     cy.add(next.nodes.map((n) => ({ data: { id: n.id, label: n.label, parent: next.multiRepo ? `repo:${n.repo}` : undefined } })));
@@ -155,19 +158,16 @@ function selectElement(element?: cytoscape.SingularElementArgument | cytoscape.C
 }
 
 function showDetails(): void {
-  const element = cy.elements(".selected").first();
-  if (element.empty()) {
+  const selected = cy.elements(".selected");
+  const element = selected.nonempty() ? selected.first() : hovered;
+  if (!element) {
     $("details").textContent = graphHelp;
   } else if (element.isNode()) {
     showNode(element.id());
   } else {
-    showEdge(element);
+    const { source, target, kind, remark } = element.data() as { source: string; target: string; kind: string; remark: string };
+    $("details").textContent = `${source} → ${target} (${kind})\n\n${remark}`;
   }
-}
-
-function showEdge(edge: cytoscape.SingularElementArgument): void {
-  const { source, target, kind, remark } = edge.data() as { source: string; target: string; kind: string; remark: string };
-  $("details").textContent = `${source} → ${target} (${kind})\n\n${remark}`;
 }
 
 function showNode(id: string): void {
@@ -201,18 +201,28 @@ function interactiveTarget(target: cytoscape.SingularElementArgument | cytoscape
   return "is" in target && target.is(interactive) ? target : undefined;
 }
 
+function hoverElement(element: cytoscape.SingularElementArgument | undefined): void {
+  if (hovered === element) return;
+  hovered?.removeClass("hovered");
+  hovered = element;
+  hovered?.addClass("hovered");
+  if (cy.elements(".selected").empty()) showDetails();
+}
+
 cy.on("tap", (event) => {
   const element = interactiveTarget(event.target);
   selectElement(element);
   localSelection = !element?.isNode();
-  showDetails();
+  if (!element && hovered) hoverElement(undefined);
+  else showDetails();
   if (element?.isNode()) vscodeApi.postMessage({ type: "select", id: element.id(), tourId: selectedTour || undefined });
 });
 cy.on("dbltap", "node[label]", (event) => {
   vscodeApi.postMessage({ type: "open", id: event.target.id(), tourId: selectedTour || undefined });
 });
-cy.on("mouseover", "edge", (event) => {
-  if (cy.elements(".selected").empty()) showEdge(event.target);
+cy.on("mousemove", (event) => hoverElement(interactiveTarget(event.target)));
+cy.on("mouseout", (event) => {
+  if (event.target === cy) hoverElement(undefined);
 });
 $("tour").addEventListener("change", (event) => {
   selectedTour = (event.target as HTMLSelectElement).value;

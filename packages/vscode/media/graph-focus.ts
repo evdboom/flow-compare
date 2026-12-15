@@ -13,8 +13,6 @@ export function preserveViewportOnResize(cy: cytoscape.Core, previous: Size, nex
 export function focusNode(cy: cytoscape.Core, id: string): void {
   const node = cy.getElementById(id);
   if (node.empty()) return;
-  cy.nodes().unselect();
-  node.select();
   if (cy.zoom() < 0.8) cy.zoom(0.8);
   cy.center(node);
 }

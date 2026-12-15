@@ -91,7 +91,7 @@ export class GraphPanel implements vscode.Disposable {
 </style></head>
 <body>
 <header><h1 id="title"></h1><span class="legend">★ Core change</span><select id="tour"></select><button id="layout" title="Toggle layout direction">⇅</button></header>
-<main><div id="graph"></div><div id="details">Click a node to select it. Double-click to open its diff. Click empty space to deselect and hover an edge to read its remark.</div></main>
+<main><div id="graph"></div><div id="details">Click a node or edge to select it. Double-click a node to open its diff. Click elsewhere in the graph to clear the selection, then hover an edge to read its remark.</div></main>
 <script nonce="${nonce}" src="${script}"></script>
 </body></html>`;
     this.panel.webview.onDidReceiveMessage((message: GraphMessage) => {

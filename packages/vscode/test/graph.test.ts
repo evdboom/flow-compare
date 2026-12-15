@@ -5,8 +5,8 @@ import type { GraphState } from "../src/graph";
 const graph = vi.hoisted(() => ({ cy: undefined as cytoscape.Core | undefined }));
 vi.mock("cytoscape", async (importOriginal) => {
   const actual = await importOriginal<{ default: typeof cytoscape }>();
-  const create = Object.assign(() => {
-    const cy = actual.default({ headless: true });
+  const create = Object.assign((options: cytoscape.CytoscapeOptions) => {
+    const cy = actual.default({ headless: true, autounselectify: options.autounselectify });
     const layout = cy.layout.bind(cy);
     vi.spyOn(cy, "layout").mockImplementation(() => layout({ name: "preset" }));
     graph.cy = cy;
@@ -16,13 +16,15 @@ vi.mock("cytoscape", async (importOriginal) => {
 });
 
 class Element {
-  textContent = "";
   className = "";
   value = "";
   clientWidth = 1000;
   clientHeight = 600;
   children: Element[] = [];
-  replaceChildren(...children: Element[]) { this.children = children; }
+  private text = "";
+  get textContent() { return this.text + this.children.map((child) => child.textContent).join(""); }
+  set textContent(text: string) { this.text = text; this.children = []; }
+  replaceChildren(...children: Element[]) { this.text = ""; this.children = children; }
   appendChild(child: Element) { this.children.push(child); }
   append(..._children: unknown[]) {}
   addEventListener() {}
@@ -34,8 +36,10 @@ afterEach(() => {
   vi.resetModules();
 });
 
-it("selects on tap, opens only on double-tap, and keeps selected details across edge hover", async () => {
+async function setup() {
   const elements = new Map(["graph", "title", "tour", "details", "layout"].map((id) => [id, new Element()]));
+  const details = elements.get("details")!;
+  details.textContent = "Graph help";
   const postMessage = vi.fn();
   let render: ((event: { data: GraphState }) => void) | undefined;
   vi.stubGlobal("document", { body: {}, getElementById: (id: string) => elements.get(id), createElement: () => new Element() });
@@ -48,19 +52,22 @@ it("selects on tap, opens only on double-tap, and keeps selected details across 
   expect(postMessage).toHaveBeenCalledWith({ type: "width", width: 900 });
   const state: GraphState = {
     title: "Review",
-    multiRepo: false,
-    nodes: ["first", "second"].map((id) => ({ id, repo: "app", label: id, file: `${id}.ts`, remark: `${id} details`, reviewStates: { "": "Not reviewed" }, reviewedIn: [] })),
+    multiRepo: true,
+    nodes: ["first", "second"].map((id) => ({ id, repo: id, label: id, file: `${id}.ts`, remark: `${id} details`, reviewStates: { "": "Not reviewed" }, reviewedIn: [] })),
     edges: [{ from: "first", to: "second", kind: "calls", remark: "Edge details" }],
     tours: [],
   };
   render!({ data: state });
-  const cy = graph.cy!;
+  return { cy: graph.cy!, details, postMessage, render: render!, state };
+}
+
+it("selects on tap, opens only on double-tap, and keeps selected node details across edge hover", async () => {
+  const { cy, details, postMessage, render, state } = await setup();
   const center = vi.spyOn(cy, "center");
   postMessage.mockClear();
   cy.getElementById("first").emit("tap");
   expect(postMessage.mock.calls).toEqual([[{ type: "select", id: "first", tourId: undefined }]]);
-  expect(cy.nodes(":selected").map((node) => node.id())).toEqual(["first"]);
-  const details = elements.get("details")!;
+  expect(cy.elements(".selected").map((node) => node.id())).toEqual(["first"]);
   expect(details.children.some((element) => element.textContent === "first details")).toBe(true);
   const selectedDetails = details.children;
   cy.edges().emit("mouseover");
@@ -74,22 +81,52 @@ it("selects on tap, opens only on double-tap, and keeps selected details across 
   expect(center).toHaveBeenCalledWith(cy.getElementById("first"));
   center.mockClear();
   render!({ data: { ...state, selectedNode: "second" } });
-  expect(cy.nodes(":selected").map((node) => node.id())).toEqual(["second"]);
+  expect(cy.elements(".selected").map((node) => node.id())).toEqual(["second"]);
   expect(center).toHaveBeenCalled();
   expect(details.children.some((element) => element.textContent === "second details")).toBe(true);
+});
 
+it("clears selection and allows edge previews after tapping a repository group", async () => {
+  const { cy, details, render, state } = await setup();
+  render({ data: { ...state, selectedNode: "first" } });
+  cy.getElementById("repo:first").emit("tap");
+  expect(cy.elements(".selected").empty()).toBe(true);
+  expect(details.textContent).toBe("Graph help");
+  cy.edges().emit("mouseover");
+  expect(details.textContent).toContain("Edge details");
+});
+
+it("pins edge details until clicking the background or navigating a tour", async () => {
+  const { cy, details, postMessage, render, state } = await setup();
   const tourState: GraphState = {
     ...state,
     selectedNode: "first",
     tours: [{ id: "repeat", title: "Repeated step", steps: ["first", "first", "second"] }],
     current: { tourId: "repeat", index: 0 },
   };
-  render!({ data: tourState });
-  cy.emit("tap");
-  expect(cy.nodes(":selected").length).toBe(0);
-  cy.edges().emit("mouseover");
+  render({ data: tourState });
+  postMessage.mockClear();
+  const edge = cy.edges().first();
+  edge.emit("tap");
+  expect(cy.elements(".selected").map((element) => element.id())).toEqual([edge.id()]);
+  expect(postMessage).not.toHaveBeenCalled();
   expect(details.textContent).toContain("Edge details");
-  render!({ data: { ...tourState, current: { tourId: "repeat", index: 1 } } });
-  expect(cy.nodes(":selected").map((node) => node.id())).toEqual(["first"]);
+  render({ data: tourState });
+  expect(edge.hasClass("selected")).toBe(true);
+  cy.emit("tap");
+  expect(cy.elements(".selected").empty()).toBe(true);
+  expect(details.textContent).toBe("Graph help");
+  edge.emit("tap");
+  render({ data: { ...tourState, current: { tourId: "repeat", index: 1 } } });
+  expect(cy.elements(".selected").map((node) => node.id())).toEqual(["first"]);
   expect(details.children.some((element) => element.textContent === "first details")).toBe(true);
+});
+
+it("can render and select an edge when a flow node is named e0", async () => {
+  const { cy, details, render, state } = await setup();
+  render({ data: { ...state, nodes: [{ ...state.nodes[0], id: "e0" }, state.nodes[1]], edges: [{ ...state.edges[0], from: "e0" }] } });
+  cy.edges().emit("tap");
+  expect(cy.getElementById("e0").isNode()).toBe(true);
+  expect(cy.edges(".selected").length).toBe(1);
+  expect(details.textContent).toContain("e0 → second (calls)");
 });

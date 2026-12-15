@@ -44,6 +44,9 @@ ignored:
 Multiple repos are supported: add one `repos` entry per clone and let nodes
 in different repos connect through edges (for example `kind: contract`).
 
+The graph displays the YAML `title`. The VS Code sidebar uses the filename
+without `.flow.yaml`, for example **Flow Compare: feature-name**.
+
 ## Draft and curated
 
 `flow-compare collect` (or the MCP tool `create_draft_flow`) writes a draft

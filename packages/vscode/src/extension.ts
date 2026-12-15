@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import * as vscode from "vscode";
 import { registerCli } from "./cli";
 import { GitContentProvider, HunkDecorations, openChange, openNode, scheme } from "./diff";
@@ -55,6 +56,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const loadFile = async (file: string) => {
     await session.load(file);
+    view.title = basename(file, ".flow.yaml");
     const errors = session.flow!.issues.filter((i) => i.severity === "error").length;
     if (errors > 0) void vscode.window.showWarningMessage(`Flow has ${errors} validation error(s); see Problems in the Flow view.`);
   };

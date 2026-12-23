@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { HunkDecorations, nodeHover, openNode } from "../src/diff";
+import { HunkDecorations, nodeHover, openNode, openWorkingFile } from "../src/diff";
 import { graphState, type GraphState } from "../src/graph";
 import { FlowSession } from "../src/session";
 import { FlowTree, type Item } from "../src/tree";
@@ -274,6 +274,48 @@ async function testNodeSelection(file: string): Promise<void> {
   }
 }
 
+async function testLocalChanges(file: string, git: (...args: string[]) => string, head: string): Promise<void> {
+  const dir = join(file, "..");
+  const session = new FlowSession(new MemoryState());
+  const changed = (id: string) => graphState(session)!.nodes.find((n) => n.id === id)!.localChanges;
+  try {
+    await session.load(file);
+    assert.equal(changed("logic"), false, "a clean clone at the head commit has no local changes");
+    const tree = new FlowTree(session);
+
+    writeFileSync(join(dir, "Logic.cs"), `${readFileSync(join(dir, "Logic.cs"), "utf8")}edited during review\n`);
+    await session.refreshLocalChanges();
+    assert.equal(changed("logic"), true, "an unstaged edit is a local change");
+    assert.equal(changed("ctrl"), false, "only the edited node changes");
+    const item = tree.getTreeItem(tree.step("ui-to-db", 1)!);
+    assert.match(String(item.description), /^Not reviewed \| Changed locally \| app:\.$/);
+    assert.ok(item.tooltip instanceof vscode.MarkdownString);
+    assert.match(item.tooltip.value.replaceAll("&nbsp;", " "), /Changed locally: the file in the local clone differs from the flow's head commit/);
+
+    git("checkout", "--", "Logic.cs");
+    await session.refreshLocalChanges();
+    assert.equal(changed("logic"), false, "reverting the edit clears the indicator");
+
+    writeFileSync(join(dir, "Controller.cs"), "calls Logic\nand more\n");
+    git("commit", "-q", "-am", "after the reviewed head");
+    await session.refreshLocalChanges();
+    assert.equal(changed("ctrl"), true, "a commit after the flow's head commit is a local change");
+    git("reset", "-q", "--hard", head);
+    await session.refreshLocalChanges();
+    assert.equal(changed("ctrl"), false);
+
+    // The repo watcher refreshes the indicator on its own after a save.
+    writeFileSync(join(dir, "Logic.cs"), `${readFileSync(join(dir, "Logic.cs"), "utf8")}saved later\n`);
+    await waitFor(() => changed("logic") || undefined, "the file watcher reports the saved edit");
+    git("checkout", "--", "Logic.cs");
+    await waitFor(() => !changed("logic") || undefined, "the file watcher reports the reverted edit");
+    console.log("Local change tests passed.");
+  } finally {
+    git("reset", "-q", "--hard", head);
+    session.dispose();
+  }
+}
+
 async function testIgnoredEntries(file: string): Promise<void> {
   const session = new FlowSession(new MemoryState());
   const recorded: { uri?: vscode.Uri; selected: vscode.DecorationOptions[]; ignored: vscode.DecorationOptions[] } = { selected: [], ignored: [] };
@@ -393,6 +435,7 @@ tours:
   await testPrototypeTourId(flowFile);
   await testNodeClassifications(flowFile);
   await testNodeSelection(flowFile);
+  await testLocalChanges(flowFile, git, head);
 
   const placement = vscode.workspace.getConfiguration("flowCompare");
   await placement.update("diffPlacement", "split", vscode.ConfigurationTarget.Global);
@@ -457,6 +500,21 @@ tours:
   const graphTabGroup = vscode.window.tabGroups.all.find((group) => group.viewColumn === graphGroup.viewColumn);
   assert.ok(graphTabGroup?.tabs.some((tab) => tab.input instanceof vscode.TabInputTextDiff), "overGraph opens the diff in the graph's group");
   await placement.update("diffPlacement", undefined, vscode.ConfigurationTarget.Global);
+
+  const commandSession = new FlowSession(new MemoryState());
+  try {
+    await commandSession.load(flowFile);
+    const commandTree = new FlowTree(commandSession);
+    await vscode.commands.executeCommand("flowCompare.openWorkingFile", commandTree.step("ui-to-db", 1));
+    const working = await waitFor(() => vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor : undefined, "Open File opens the working file");
+    assert.equal(working.document.uri.fsPath, vscode.Uri.file(join(dir, "Logic.cs")).fsPath);
+    assert.equal(working.document.lineAt(14).text, "changed 15");
+    await vscode.commands.executeCommand("flowCompare.openDiff", commandTree.step("ui-to-db", 0));
+    await waitFor(() => vscode.window.tabGroups.activeTabGroup.activeTab?.label.startsWith("ctrl (Controller.cs)") || undefined, "Open Diff opens the step's diff");
+    await assert.rejects(openWorkingFile(commandSession, { id: "gone", repo: "app", file: "Missing.cs", remark: "" }), /does not exist in the local clone/);
+  } finally {
+    commandSession.dispose();
+  }
 
   // The PATH shim runs the bundled CLI with VS Code's runtime.
   const bin = join(process.env.FLOW_COMPARE_E2E_USER_DATA!, "User", "globalStorage", "option-a.flow-compare-vscode", "bin");

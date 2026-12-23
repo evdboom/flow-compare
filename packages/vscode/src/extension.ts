@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import * as vscode from "vscode";
 import { registerCli } from "./cli";
-import { GitContentProvider, HunkDecorations, openChange, openNode, scheme } from "./diff";
+import { GitContentProvider, HunkDecorations, openChange, openNode, openWorkingFile, scheme } from "./diff";
 import { GraphPanel } from "./graph";
 import { FlowSession } from "./session";
 import { FlowTree, type Item } from "./tree";
@@ -52,6 +52,12 @@ export function activate(context: vscode.ExtensionContext): void {
     const node = session.currentNode();
     if (!node) throw new Error("Select a tour step, or use a node's review action.");
     await session.setReviewed(node, reviewed, session.position?.tourId);
+  };
+  /** A list item's node, or the current step when run from the Command Palette or a keybinding. */
+  const targetNode = (item?: Item) => {
+    const node = item ? tree.nodeOf(item) : session.currentNode();
+    if (!node) throw new Error("Select a tour step or node first.");
+    return node;
   };
 
   const loadFile = async (file: string) => {
@@ -120,6 +126,13 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     command("flowCompare.markReviewed", (item?: Item) => setReviewed(true, item)),
     command("flowCompare.clearReviewed", (item?: Item) => setReviewed(false, item)),
+    command("flowCompare.openDiff", async (item?: Item) => {
+      // Like a double-click: the item becomes the current position before its diff opens.
+      const node = item ? tree.select(item) : targetNode();
+      graph.show(true);
+      await openNode(session, decorations, node);
+    }),
+    command("flowCompare.openWorkingFile", (item?: Item) => openWorkingFile(session, targetNode(item))),
   );
 }
 

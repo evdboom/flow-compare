@@ -17,9 +17,12 @@ let selectedTour = "";
 let followedTour: string | undefined;
 let localSelection = false;
 let hovered: cytoscape.SingularElementArgument | undefined;
-let pendingReview: Extract<GraphMessage, { type: "toggleReview" }> | undefined;
+let pendingMenu: string | undefined;
+let menuTarget: { id: string; flowRevision: number; x: number; y: number; returnFocus?: HTMLElement } | undefined;
 const interactive = "node[label], edge";
 const graphHelp = $("details").textContent;
+const menu = $("menu");
+const localChangesText = "Changed locally: the file in the local clone differs from the flow's head commit.";
 
 const cy = cytoscape({
   container: $("graph"),
@@ -126,6 +129,7 @@ function render(next: GraphState): void {
     selectElement(cy.getElementById(selected ?? previousSelection ?? ""));
   }
   showDetails();
+  if (menuTarget) buildMenu();
 }
 
 function layout(): void {
@@ -142,7 +146,7 @@ function decorate(): void {
       const order = tour ? tour.steps.flatMap((s, i) => (s === n.id ? [i + 1] : [])) : [];
       const review = n.reviewStates[selectedTour];
       const marker = review === "Reviewed here" ? "✓" : review === "Reviewed elsewhere" ? "↶" : "○";
-      element.data("label", `${marker} ${order.length > 0 ? `${order.join(", ")}. ` : ""}${markCore(n, n.label)}`);
+      element.data("label", `${marker} ${order.length > 0 ? `${order.join(", ")}. ` : ""}${markCore(n, n.label)}${n.localChanges ? " ✎" : ""}`);
       element.toggleClass("reviewedHere", review === "Reviewed here");
       element.toggleClass("reviewedElsewhere", review === "Reviewed elsewhere");
       element.toggleClass("dim", !!tour && order.length === 0);
@@ -164,14 +168,14 @@ function showDetails(): void {
   if (!element) {
     $("details").textContent = graphHelp;
   } else if (element.isNode()) {
-    showNode(element.id());
+    showNode(element.id(), element.hasClass("selected"));
   } else {
     const { source, target, kind, remark } = element.data() as { source: string; target: string; kind: string; remark: string };
     $("details").textContent = `${source} → ${target} (${kind})\n\n${remark}`;
   }
 }
 
-function showNode(id: string): void {
+function showNode(id: string, selected: boolean): void {
   const node = state?.nodes.find((n) => n.id === id);
   if (!node || !state) return;
   const details = $("details");
@@ -185,6 +189,16 @@ function showNode(id: string): void {
   };
   add("h2", node.label);
   add("div", node.file, "file");
+  // The canvas has no keyboard focus; this button opens the same menu for a node selected from the Flow list.
+  if (selected) {
+    const actions = add("button", "Actions…", "actions");
+    actions.setAttribute("aria-haspopup", "menu");
+    actions.addEventListener("click", () => {
+      const rect = actions.getBoundingClientRect();
+      openMenu(id, rect.left, rect.bottom);
+    });
+  }
+  if (node.localChanges) add("p", localChangesText, "local");
   if (node.classification) add("p", `Classification: ${classificationLabels[node.classification]}`);
   add("p", `${node.reviewStates[selectedTour]}${node.reviewedIn.length > 0 ? `\nReviewed in: ${node.reviewedIn.join(", ")}` : ""}`);
   add("p", node.remark);
@@ -210,6 +224,53 @@ function hoverElement(element: cytoscape.SingularElementArgument | undefined): v
   if (cy.elements(".selected").empty()) showDetails();
 }
 
+/** Opens the node menu at a viewport position; it acts on the flow revision shown when it opened. */
+function openMenu(id: string, x: number, y: number): void {
+  if (!state) return;
+  const active = document.activeElement;
+  menuTarget = { id, flowRevision: state.flowRevision, x, y, returnFocus: active instanceof HTMLElement ? active : undefined };
+  buildMenu();
+  (menu.firstElementChild as HTMLElement | null)?.focus();
+}
+
+/** Rebuilds the menu from the current state, so a review change made elsewhere updates its label. */
+function buildMenu(): void {
+  const target = menuTarget;
+  const node = target && state?.nodes.find((n) => n.id === target.id);
+  if (!target || !node || state?.flowRevision !== target.flowRevision) return closeMenu(false);
+  const tourId = selectedTour || undefined;
+  const reviewed = node.reviewStates[selectedTour] === "Reviewed here";
+  const item = (label: string, message: GraphMessage) => {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.setAttribute("role", "menuitem");
+    button.addEventListener("click", () => {
+      closeMenu(true);
+      vscodeApi.postMessage(message);
+    });
+    return button;
+  };
+  menu.replaceChildren(
+    item(reviewed ? "Clear Review" : "Mark Reviewed", { type: "review", id: node.id, tourId, reviewed: !reviewed, flowRevision: target.flowRevision }),
+    item("Open Diff", { type: "open", id: node.id, tourId }),
+    item("Open File", { type: "openFile", id: node.id, flowRevision: target.flowRevision }),
+  );
+  menu.hidden = false;
+  // Keep the whole menu inside the webview, excluding scrollbars, when opened near the right or bottom edge.
+  const { clientWidth, clientHeight } = document.documentElement;
+  menu.style.left = `${Math.max(0, Math.min(target.x, clientWidth - menu.offsetWidth))}px`;
+  menu.style.top = `${Math.max(0, Math.min(target.y, clientHeight - menu.offsetHeight))}px`;
+}
+
+function closeMenu(restoreFocus: boolean): void {
+  if (!menuTarget) return;
+  const focus = menuTarget.returnFocus;
+  menuTarget = undefined;
+  menu.hidden = true;
+  menu.replaceChildren();
+  if (restoreFocus && focus?.isConnected) focus.focus();
+}
+
 cy.on("tap", (event) => {
   const element = interactiveTarget(event.target);
   selectElement(element);
@@ -223,15 +284,31 @@ cy.on("dbltap", "node[label]", (event) => {
 });
 cy.on("cxttapstart", (event) => {
   const node = interactiveTarget(event.target);
-  pendingReview = state && node?.isNode()
-    ? { type: "toggleReview", id: node.id(), tourId: selectedTour || undefined, flowRevision: state.flowRevision }
-    : undefined;
+  pendingMenu = node?.isNode() ? node.id() : undefined;
 });
+// Right-click (or a two-finger tap) opens the menu only when pressed and released on the same node.
 cy.on("cxttap", "node[label]", (event) => {
-  const review = pendingReview;
-  pendingReview = undefined;
-  if (review && review.id === event.target.id()) vscodeApi.postMessage(review);
+  const id = pendingMenu;
+  pendingMenu = undefined;
+  if (!id || id !== event.target.id()) return;
+  const rect = container.getBoundingClientRect();
+  openMenu(id, rect.left + event.renderedPosition.x, rect.top + event.renderedPosition.y);
 });
+cy.on("viewport", () => closeMenu(false));
+menu.addEventListener("keydown", (event) => {
+  const items = [...menu.children] as HTMLElement[];
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  // Tab also returns focus, because the focused menu item disappears when the menu closes.
+  if (event.key === "Escape" || event.key === "Tab") closeMenu(true);
+  else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    items[(index + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+  } else return;
+  event.preventDefault();
+});
+window.addEventListener("mousedown", (event) => {
+  if (!menu.contains(event.target as Node)) closeMenu(false);
+});
+window.addEventListener("blur", () => closeMenu(false));
 cy.on("mousemove", (event) => hoverElement(interactiveTarget(event.target)));
 cy.on("mouseout", (event) => {
   if (event.target === cy) hoverElement(undefined);

@@ -1,6 +1,6 @@
 import { basename, dirname } from "node:path";
 import * as vscode from "vscode";
-import { checkFlow, repoDirectory, type ChangedFile, type CheckedFlow, type FlowNode, type Hunk } from "@flow-compare/core";
+import { changedSince, checkFlow, repoDirectory, type ChangedFile, type CheckedFlow, type FlowNode, type Hunk } from "@flow-compare/core";
 
 export interface StepPosition {
   tourId: string;
@@ -20,12 +20,23 @@ export class FlowSession implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<"selection" | void>();
   readonly onDidChange = this.changed.event;
   private watcher: vscode.FileSystemWatcher | undefined;
+  private repoWatchers: vscode.Disposable[] = [];
+  private readonly windowFocus: vscode.Disposable;
+  private localTimer: ReturnType<typeof setTimeout> | undefined;
+  private localRequest = 0;
+  /** Per repo id: node files whose working-tree state differs from the pinned head commit. */
+  private localChanges = new Map<string, Set<string>>();
   private revision = 0;
   flow: CheckedFlow | undefined;
   position: StepPosition | undefined;
   private selectedNodeId: string | undefined;
 
-  constructor(private readonly state: vscode.Memento) {}
+  constructor(private readonly state: vscode.Memento) {
+    // Catches edits and git operations made outside VS Code that a file watcher may not report.
+    this.windowFocus = vscode.window.onDidChangeWindowState((window) => {
+      if (window.focused) this.scheduleLocalChanges();
+    });
+  }
 
   get flowRevision(): number {
     return this.revision;
@@ -38,8 +49,11 @@ export class FlowSession implements vscode.Disposable {
     const tour = this.flow.doc.tours.find((t) => t.id === this.position?.tourId) ?? this.flow.doc.tours[0];
     this.position = tour ? { tourId: tour.id, index: Math.min(this.position?.tourId === tour.id ? this.position.index : 0, tour.steps.length - 1) } : undefined;
     this.watch(this.flow.file);
+    this.watchRepos();
+    this.localChanges = new Map();
     await vscode.commands.executeCommand("setContext", "flowCompare.loaded", true);
     this.changed.fire();
+    await this.refreshLocalChanges();
   }
 
   async reload(): Promise<void> {
@@ -54,6 +68,43 @@ export class FlowSession implements vscode.Disposable {
     if (!flow || !repo || !file) return undefined;
     const hunks = hunkIds ? file.hunks.filter((h) => hunkIds.includes(h.id)) : file.hunks;
     return { repoDir: repoDirectory(flow.file, repo), baseSha: repo.baseSha, headSha: repo.headSha, file, hunks };
+  }
+
+  /** Local clone of a repo in the loaded flow. */
+  repoDir(repoId: string): string | undefined {
+    const repo = this.flow?.doc.repos.find((r) => r.id === repoId);
+    return repo && repoDirectory(this.flow!.file, repo);
+  }
+
+  /** True when the node's file in the local clone differs from the flow's head commit. */
+  hasLocalChanges(node: FlowNode): boolean {
+    return this.localChanges.get(node.repo)?.has(node.file) ?? false;
+  }
+
+  /**
+   * Compares node files in each local clone with the pinned head commit. Notifies listeners only when the
+   * result changes. A repo whose clone or head commit cannot be read reports no local changes.
+   */
+  async refreshLocalChanges(): Promise<void> {
+    clearTimeout(this.localTimer);
+    const request = ++this.localRequest;
+    const flow = this.flow;
+    if (!flow) return;
+    const next = new Map<string, Set<string>>();
+    await Promise.all(flow.doc.repos.map(async (repo) => {
+      const files = [...new Set(flow.doc.nodes.filter((n) => n.repo === repo.id).map((n) => n.file))];
+      try {
+        next.set(repo.id, await changedSince(repoDirectory(flow.file, repo), repo.headSha, files));
+      } catch {
+        // Missing clones and unfetched commits are reported by validation and when opening a diff.
+      }
+    }));
+    // A newer refresh or another flow supersedes this result.
+    if (request !== this.localRequest || flow !== this.flow) return;
+    const key = (changes: Map<string, Set<string>>) => JSON.stringify([...changes].map(([repo, files]) => [repo, [...files].sort()]).sort());
+    if (key(next) === key(this.localChanges)) return;
+    this.localChanges = next;
+    this.changed.fire();
   }
 
   /** Only repos of the loaded flow may be read through the diff content provider. */
@@ -154,8 +205,32 @@ export class FlowSession implements vscode.Disposable {
     this.watcher.onDidCreate(reload);
   }
 
+  /** Saves, branch switches, commits and staging all touch files in the clone, including `.git/index`. */
+  private watchRepos(): void {
+    this.repoWatchers.forEach((w) => w.dispose());
+    const dirs = new Set(this.flow!.doc.repos.map((repo) => repoDirectory(this.flow!.file, repo)));
+    this.repoWatchers = [...dirs].map((dir) => {
+      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir), "**"));
+      const schedule = () => this.scheduleLocalChanges();
+      watcher.onDidChange(schedule);
+      watcher.onDidCreate(schedule);
+      watcher.onDidDelete(schedule);
+      return watcher;
+    });
+  }
+
+  /** Coalesces bursts of file events, such as a checkout or a build, into one git call per repo. */
+  private scheduleLocalChanges(): void {
+    clearTimeout(this.localTimer);
+    this.localTimer = setTimeout(() => void this.refreshLocalChanges(), 300);
+  }
+
   dispose(): void {
+    clearTimeout(this.localTimer);
+    this.localRequest++;
     this.watcher?.dispose();
+    this.repoWatchers.forEach((w) => w.dispose());
+    this.windowFocus.dispose();
     this.changed.dispose();
   }
 }

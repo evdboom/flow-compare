@@ -5,6 +5,8 @@ import { nodeHover } from "./diff";
 import { classificationLabels, markCore } from "./classification";
 import type { FlowSession } from "./session";
 
+const localChangesText = "Changed locally: the file in the local clone differs from the flow's head commit.";
+
 export type Item =
   | { kind: "tour"; tour: FlowTour }
   | { kind: "step"; tour: FlowTour; index: number; node: FlowNode }
@@ -29,13 +31,24 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
   }
 
   activateNode(item: Item): boolean {
-    if (item.kind !== "step" && item.kind !== "node") throw new Error("Select a review step or node.");
-    const id = item.kind === "step" ? `step:${item.tour.id}:${item.index}` : `node:${item.node.id}`;
+    const node = this.select(item);
+    const id = item.kind === "step" ? `step:${item.tour.id}:${item.index}` : `node:${node.id}`;
     const time = Date.now();
     const open = this.lastActivation?.id === id && time - this.lastActivation.time < 500;
     this.lastActivation = open ? undefined : { id, time };
-    this.session.setPosition(item.kind === "step" ? { tourId: item.tour.id, index: item.index } : undefined, item.node.id);
     return open;
+  }
+
+  /** Makes a step or node the current position, as clicking it does, and returns its node. */
+  select(item: Item): FlowNode {
+    const node = this.nodeOf(item);
+    this.session.setPosition(item.kind === "step" ? { tourId: item.tour.id, index: item.index } : undefined, node.id);
+    return node;
+  }
+
+  nodeOf(item: Item): FlowNode {
+    if (item.kind !== "step" && item.kind !== "node") throw new Error("Select a review step or node.");
+    return item.node;
   }
 
   /** Same instance for the same id, so `TreeView.reveal` can find the item. */
@@ -113,11 +126,12 @@ export class FlowTree implements vscode.TreeDataProvider<Item> {
         t.id = item.kind === "step" ? `step:${item.tour.id}:${item.index}` : `node:${node.id}`;
         const review = this.session.reviewState(node, item.kind === "step" ? item.tour.id : undefined);
         const reviewedIn = this.session.reviewedIn(node);
-        t.description = `${review} | ${node.repo}:${dirname(node.file)}`;
-        t.tooltip = nodeHover(this.session, node).appendText(`\n\n${review}${reviewedIn.length > 0 ? `\nReviewed in: ${reviewedIn.join(", ")}` : ""}`);
+        const local = this.session.hasLocalChanges(node) ? "Changed locally" : undefined;
+        t.description = [review, local, `${node.repo}:${dirname(node.file)}`].filter(Boolean).join(" | ");
+        t.tooltip = nodeHover(this.session, node).appendText(`\n\n${review}${reviewedIn.length > 0 ? `\nReviewed in: ${reviewedIn.join(", ")}` : ""}${local ? `\n${localChangesText}` : ""}`);
         t.iconPath = new vscode.ThemeIcon(review === "Reviewed here" ? "check" : review === "Reviewed elsewhere" ? "history" : "circle-outline");
         t.contextValue = review === "Reviewed here" ? "reviewedHere" : "reviewPending";
-        t.accessibilityInformation = { label: `${label}: ${classification ? `${classification}, ` : ""}${review}` };
+        t.accessibilityInformation = { label: `${label}: ${[classification, review, local].filter(Boolean).join(", ")}` };
         t.command = { command: "flowCompare.selectNode", title: "Select", arguments: [item] };
         return t;
       }

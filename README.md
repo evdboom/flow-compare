@@ -125,9 +125,9 @@ The stale warning resolves `head` and the merge base again. A commit SHA always 
 2. In the **Flow** view, expand a tour and click a step to select it and focus it in the graph. Double-click (or press **Enter**) to open its diff. The editor shows the whole file, highlights the node's selected hunks in the gutter and shows its remarks and relationships on hover.
 3. Use **Previous Step** and **Next Step** in the view title to walk the current tour.
 4. Use the graph to explore relationships. Select a tour to number its steps and dim the other nodes. Click a node or edge to select it and keep its details visible; double-click a node to open its diff. Click elsewhere in the graph, including inside a repository group, to clear the selection. Hovering over a node or edge gives it a separate highlight and previews its details when nothing is selected. Navigating a tour centers the active step and shows its details.
-5. Mark a step reviewed using its inline action or right-click menu. The view-title check action toggles review for the current step.
+5. Mark a step reviewed using its inline action, its right-click menu in the list, or its right-click menu in the graph. The view-title check action toggles review for the current step.
 
-Diffs use the pinned commits, not the current working-tree contents. Use VS Code's diff editor controls to switch between side-by-side and inline display.
+Diffs use the pinned commits, not the current working-tree contents. To edit while reviewing, use **Open File** on a step or graph node: it opens the file from the local clone in the same editor group where a diff would open. **Open File** does not change the selected step. If the file does not exist in the local clone, an error message suggests opening the diff instead. Use VS Code's diff editor controls to switch between side-by-side and inline display.
 
 A diff opens in the active editor group, unless that group contains the graph. Double-clicking in the graph makes the graph's group active. In that case, `flowCompare.diffPlacement` decides where the diff opens:
 
@@ -171,9 +171,27 @@ Review state is stored in the VS Code workspace, separately for each flow docume
 
 Existing checkmarks without tour attribution appear as **Reviewed elsewhere**, with **Earlier review (tour not recorded)** in the tooltip. Nodes outside tours can be marked reviewed using their own inline action.
 
-Right-click a graph node to mark it reviewed or clear its review without opening its diff. The action applies to the selected tour if the node is part of it, and outside tours otherwise (including in **All nodes**). A checkmark and solid review border mean reviewed in that scope; a history arrow and dashed border mean reviewed elsewhere. Clearing a review leaves reviews in other scopes intact. Selection overrides the border with the theme's focus color; the review marker remains visible. The node details show the status and review origins.
+### Node actions
 
-If the flow switches or reloads during a right-click, right-click the node again in the updated graph.
+Steps and nodes in the **Flow** view and nodes in the graph offer the same actions:
+
+| Action | Effect |
+|---|---|
+| **Mark Reviewed** / **Clear Review** | Records or removes the review for the node in its review scope (see below). The list labels these **Mark Reviewed Here** and **Clear Review Here**. |
+| **Open Diff** | Opens the pinned diff, as double-clicking does. |
+| **Open File** | Opens the current file from the local clone. |
+
+In the list, these actions are on the step's right-click menu; **Open File** and the review action are also inline buttons. In the graph, right-click a node to open its action menu. A selected node also has an **Actions…** button in its details, which opens the same menu from the keyboard. Use the arrow keys to move through the menu and **Escape** to close it. The menu closes when you click elsewhere, move or zoom the graph, or the window loses focus. Right-clicking a node does not change the selection. Groups, edges and the background have no menu.
+
+In the graph, the review action applies to the selected tour if the node is part of it, and outside tours otherwise (including in **All nodes**). A checkmark and solid review border mean reviewed in that scope; a history arrow and dashed border mean reviewed elsewhere. Clearing a review leaves reviews in other scopes intact. Selection overrides the border with the theme's focus color; the review marker remains visible. The node details show the status and review origins.
+
+If the flow switches or reloads while the graph menu is open, the menu closes. A review or **Open File** choice that reaches the extension after such a change is not applied; an error message asks you to open the node's menu again.
+
+### Local changes
+
+A node is **Changed locally** when its file in the local clone differs from the flow's `head` commit. This includes later commits, staged and unstaged edits, deleted files and new untracked files. Files ignored by Git do not count. The list shows **Changed locally** in the step description and tooltip; the graph adds ✎ to the node label and a note to its details.
+
+The indicator compares whole files: an edit anywhere in the file marks every node for that file. It updates when files in the repository change on disk, including Git operations such as commit, checkout and reset, and when the VS Code window regains focus. Unsaved editor changes are not included until they are saved. A repository whose clone is unavailable, or that does not contain the `head` commit, shows no indicator.
 
 ## CLI reference
 

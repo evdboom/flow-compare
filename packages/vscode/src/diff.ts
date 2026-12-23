@@ -1,5 +1,6 @@
+import { join } from "node:path";
 import * as vscode from "vscode";
-import { showFile, type FlowNode, type Hunk } from "@flow-compare/core";
+import { showFile, topLevel, type FlowNode, type Hunk } from "@flow-compare/core";
 import type { FlowSession } from "./session";
 import { classificationLabels } from "./classification";
 import { chooseDiffGroup, type DiffPlacement } from "./placement";
@@ -143,4 +144,18 @@ export function openNode(session: FlowSession, decorations: HunkDecorations, nod
     title: node.label ?? node.id,
     hover: nodeHover(session, node),
   });
+}
+
+/** Opens the node's file as it is now in the local clone, so the reviewer can edit it. */
+export async function openWorkingFile(session: FlowSession, node: FlowNode): Promise<void> {
+  const dir = session.repoDir(node.repo);
+  if (!dir) throw new Error(`Repo '${node.repo}' is not part of the loaded flow.`);
+  // Flow paths are relative to the git top level, which can be above the configured clone path.
+  const uri = vscode.Uri.file(join(await topLevel(dir), node.file));
+  try {
+    await vscode.workspace.fs.stat(uri);
+  } catch {
+    throw new Error(`'${node.repo}:${node.file}' does not exist in the local clone. Open its diff to see the pinned version.`);
+  }
+  await vscode.commands.executeCommand("vscode.open", uri, { viewColumn: diffViewColumn() });
 }

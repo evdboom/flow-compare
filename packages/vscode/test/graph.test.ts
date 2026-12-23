@@ -7,7 +7,7 @@ import { FlowSession } from "../src/session";
 
 const graph = vi.hoisted(() => ({ cy: undefined as cytoscape.Core | undefined }));
 const host = vi.hoisted(() => ({ checkFlow: vi.fn(), createWebviewPanel: vi.fn(), showErrorMessage: vi.fn(), openWorkingFile: vi.fn() }));
-vi.mock("@flow-compare/core", () => ({ changedSince: async () => new Set<string>(), checkFlow: host.checkFlow, repoDirectory: () => ".", topLevel: async () => "." }));
+vi.mock("@flow-compare/core", () => ({ changedSince: async () => new Set<string>(), checkFlow: host.checkFlow, repoDirectory: () => ".", workingTopLevel: async () => "." }));
 vi.mock("../src/diff", async (importOriginal) => ({ ...await importOriginal<object>(), openWorkingFile: host.openWorkingFile }));
 vi.mock("vscode", () => ({
   commands: { executeCommand: vi.fn() },

@@ -1,6 +1,6 @@
 import { basename, dirname } from "node:path";
 import * as vscode from "vscode";
-import { changedSince, checkFlow, repoDirectory, topLevel, type ChangedFile, type CheckedFlow, type FlowNode, type Hunk } from "@flow-compare/core";
+import { changedSince, checkFlow, repoDirectory, workingTopLevel, type ChangedFile, type CheckedFlow, type FlowNode, type Hunk } from "@flow-compare/core";
 
 export interface StepPosition {
   tourId: string;
@@ -216,7 +216,7 @@ export class FlowSession implements vscode.Disposable {
     this.repoWatchers = [];
     const flow = this.flow!;
     // A clone that is not a git repository has no local changes to report.
-    const roots = await Promise.all(flow.doc.repos.map((repo) => topLevel(repoDirectory(flow.file, repo)).catch(() => undefined)));
+    const roots = await Promise.all(flow.doc.repos.map((repo) => workingTopLevel(repoDirectory(flow.file, repo)).catch(() => undefined)));
     // A newer load or dispose owns the watchers now.
     if (generation !== this.watchGeneration) return;
     this.repoWatchers = [...new Set(roots.filter((root) => root !== undefined))].map((root) => {

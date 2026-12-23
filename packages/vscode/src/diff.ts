@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { showFile, topLevel, type FlowNode, type Hunk } from "@flow-compare/core";
+import { showFile, workingTopLevel, type FlowNode, type Hunk } from "@flow-compare/core";
 import type { FlowSession } from "./session";
 import { classificationLabels } from "./classification";
 import { chooseDiffGroup, type DiffPlacement } from "./placement";
@@ -151,7 +151,7 @@ export async function openWorkingFile(session: FlowSession, node: FlowNode): Pro
   const dir = session.repoDir(node.repo);
   if (!dir) throw new Error(`Repo '${node.repo}' is not part of the loaded flow.`);
   // Flow paths are relative to the git top level, which can be above the configured clone path.
-  const uri = vscode.Uri.file(join(await topLevel(dir), node.file));
+  const uri = vscode.Uri.file(join(await workingTopLevel(dir), node.file));
   try {
     await vscode.workspace.fs.stat(uri);
   } catch {

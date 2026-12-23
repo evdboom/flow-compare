@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
-import { changedSince, checkFlow, collectChanges, createDraftFlow, loadFlow, validateFlow, type ChangedFile, type FlowDocument } from "../src";
+import { changedSince, checkFlow, collectChanges, createDraftFlow, loadFlow, validateFlow, type ChangedFile, type FlowDocument, workingTopLevel } from "../src";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -216,6 +216,23 @@ describe("changedSince", () => {
     const changed = await changedSince(r.dir, head, ["first.txt", ...missing, "last.txt"]);
 
     expect([...changed].sort()).toEqual(["first.txt", "last.txt"]);
+  });
+});
+
+describe("workingTopLevel", () => {
+  it("resolves the top level from a subfolder, keeping the spelling of the given path", async () => {
+    const r = repo();
+    r.write("src/file.txt", "x\n");
+    r.commit("initial");
+    // Git reports the target of a link (a junction on Windows) as the top level; the reviewer's spelling is kept.
+    const dir = `${r.dir}-link`;
+    symlinkSync(r.dir, dir, "junction");
+    try {
+      await expect(workingTopLevel(join(dir, "src"))).resolves.toBe(resolve(dir));
+      await expect(workingTopLevel(dir)).resolves.toBe(resolve(dir));
+    } finally {
+      rmSync(dir);
+    }
   });
 });
 

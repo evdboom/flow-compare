@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { resolve } from "node:path";
 
 const maxBuffer = 512 * 1024 * 1024;
 
@@ -33,6 +34,14 @@ export async function resolveCommit(cwd: string, ref: string): Promise<string> {
 
 export async function topLevel(cwd: string): Promise<string> {
   return (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
+}
+
+/**
+ * The git top level spelled from `cwd`, unlike `topLevel`, which resolves symlinks and Windows short names. Use it
+ * for paths that are opened or watched next to the user's own paths, so one file has one spelling.
+ */
+export async function workingTopLevel(cwd: string): Promise<string> {
+  return resolve(cwd, (await git(cwd, ["rev-parse", "--show-cdup"])).trim() || ".");
 }
 
 /** Current branch name, or undefined when HEAD is detached. */

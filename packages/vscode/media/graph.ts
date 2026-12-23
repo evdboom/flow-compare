@@ -220,6 +220,9 @@ cy.on("tap", (event) => {
 cy.on("dbltap", "node[label]", (event) => {
   vscodeApi.postMessage({ type: "open", id: event.target.id(), tourId: selectedTour || undefined });
 });
+cy.on("cxttap", "node[label]", (event) => {
+  vscodeApi.postMessage({ type: "toggleReview", id: event.target.id(), tourId: selectedTour || undefined });
+});
 cy.on("mousemove", (event) => hoverElement(interactiveTarget(event.target)));
 cy.on("mouseout", (event) => {
   if (event.target === cy) hoverElement(undefined);

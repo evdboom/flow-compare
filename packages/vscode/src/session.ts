@@ -99,6 +99,10 @@ export class FlowSession implements vscode.Disposable {
     return [...new Set(titles)];
   }
 
+  toggleReviewed(node: FlowNode, tourId?: string): Promise<void> {
+    return this.setReviewed(node, this.reviewState(node, tourId) !== "Reviewed here", tourId);
+  }
+
   async setReviewed(node: FlowNode, reviewed: boolean, tourId?: string): Promise<void> {
     const tour = this.flow?.doc.tours.find((t) => t.id === tourId);
     if (tourId !== undefined && !tour?.steps.includes(node.id)) throw new Error("The node is not part of this tour.");

@@ -171,7 +171,7 @@ Review state is stored in the VS Code workspace, separately for each flow docume
 
 Existing checkmarks without tour attribution appear as **Reviewed elsewhere**, with **Earlier review (tour not recorded)** in the tooltip. Nodes outside tours can be marked reviewed using their own inline action.
 
-The graph reflects review state for its selected tour: a checkmark and solid review border mean reviewed here; a history arrow and dashed border mean reviewed elsewhere. Selection overrides the border with the theme's focus color; the review marker remains visible. The node details show the status and review origins.
+Right-click a graph node to mark it reviewed or clear its review without opening its diff. The action applies to the selected tour if the node is part of it, and outside tours otherwise (including in **All nodes**). A checkmark and solid review border mean reviewed in that scope; a history arrow and dashed border mean reviewed elsewhere. Clearing a review leaves reviews in other scopes intact. Selection overrides the border with the theme's focus color; the review marker remains visible. The node details show the status and review origins.
 
 ## CLI reference
 

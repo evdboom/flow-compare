@@ -76,6 +76,17 @@ async function testReviewStates(file: string, otherFile: string): Promise<void> 
     await reopened.load(otherFile);
     assert.equal(reopened.reviewState(logic, "ui-to-db"), "Not reviewed", "separate documents do not share progress");
 
+    await session.toggleReviewed(logic, "logic-context");
+    assert.equal(session.reviewState(logic, "logic-context"), "Reviewed here");
+    await session.toggleReviewed(logic, "logic-context");
+    assert.equal(session.reviewState(logic, "logic-context"), "Reviewed elsewhere", "toggling preserves the other tour's review");
+    assert.equal(session.reviewState(logic, "ui-to-db"), "Reviewed here");
+
+    await session.toggleReviewed(controller);
+    assert.equal(graphState(session)?.nodes.find((n) => n.id === controller.id)?.reviewStates["logic-context"], "Reviewed here");
+    await session.toggleReviewed(controller);
+    assert.equal(session.reviewState(controller), "Not reviewed");
+
     await tree.setReviewed(second, true);
     await tree.setReviewed(first, false);
     assert.equal(session.reviewState(logic, "ui-to-db"), "Reviewed elsewhere");

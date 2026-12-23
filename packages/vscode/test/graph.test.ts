@@ -86,6 +86,32 @@ it("selects on tap, opens only on double-tap, and keeps selected node details ac
   expect(details.children.some((element) => element.textContent === "second details")).toBe(true);
 });
 
+it("right-clicks toggle only nodes in the displayed review scope without changing selection", async () => {
+  const { cy, postMessage, render, state } = await setup();
+  render({ data: { ...state, selectedNode: "first" } });
+  postMessage.mockClear();
+  cy.getElementById("second").emit("cxttap");
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "toggleReview", id: "second", tourId: undefined });
+
+  render({
+    data: {
+      ...state,
+      selectedNode: "first",
+      tours: [{ id: "review", title: "Review tour", steps: ["first", "second"] }],
+      current: { tourId: "review", index: 0 },
+    },
+  });
+  cy.getElementById("second").emit("cxttap");
+  cy.getElementById("repo:first").emit("cxttap");
+  cy.edges().emit("cxttap");
+  cy.emit("cxttap");
+  expect(postMessage.mock.calls).toEqual([
+    [{ type: "toggleReview", id: "second", tourId: undefined }],
+    [{ type: "toggleReview", id: "second", tourId: "review" }],
+  ]);
+  expect(cy.elements(".selected").map((node) => node.id())).toEqual(["first"]);
+});
+
 it("clears selection on a repository group and previews edges and nodes until the pointer leaves", async () => {
   const { cy, details, render, state } = await setup();
   render({ data: { ...state, selectedNode: "first" } });

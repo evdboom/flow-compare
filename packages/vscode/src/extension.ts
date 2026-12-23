@@ -116,7 +116,7 @@ export function activate(context: vscode.ExtensionContext): void {
     command("flowCompare.toggleViewed", async () => {
       const node = session.currentNode();
       if (!node) throw new Error("Select a tour step, or use a node's review action.");
-      await setReviewed(session.reviewState(node, session.position?.tourId) !== "Reviewed here");
+      await session.toggleReviewed(node, session.position?.tourId);
     }),
     command("flowCompare.markReviewed", (item?: Item) => setReviewed(true, item)),
     command("flowCompare.clearReviewed", (item?: Item) => setReviewed(false, item)),

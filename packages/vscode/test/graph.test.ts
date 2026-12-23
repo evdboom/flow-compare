@@ -117,7 +117,7 @@ async function setup() {
     tours: [],
   };
   render!({ data: state });
-  return { cy: graph.cy!, details, menu, postMessage, render: render!, state };
+  return { cy: graph.cy!, container: elements.get("graph")!, details, menu, postMessage, render: render!, state };
 }
 
 function flowFixture(file: string): CheckedFlow {
@@ -167,6 +167,18 @@ function rightClick(element: cytoscape.SingularElementArgument | cytoscape.Core,
 
 const menuLabels = (menu: Element) => menu.children.map((item) => item.textContent);
 const choose = (menu: Element, label: string) => menu.children.find((item) => item.textContent === label)!.dispatch("click");
+
+it("suppresses the webview's default context menu on the graph and the node menu, so the node menu is not covered", async () => {
+  const { container, menu } = await setup();
+  for (const target of [container, menu]) {
+    const preventDefault = vi.fn();
+    target.dispatch("contextmenu", { preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+  }
+  const preventDefault = vi.fn();
+  menu.dispatch("mousedown", { preventDefault });
+  expect(preventDefault).toHaveBeenCalledOnce();
+});
 
 it("right-click opens a node menu in the displayed review scope without changing selection", async () => {
   const { cy, menu, postMessage, render, state } = await setup();

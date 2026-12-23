@@ -306,6 +306,11 @@ cy.on("cxttap", "node[label]", (event) => {
   openMenu(id, rect.left + event.renderedPosition.x, rect.top + event.renderedPosition.y);
 });
 cy.on("viewport", () => closeMenu(false));
+// VS Code shows its own Cut/Copy/Paste menu for a webview unless the page has handled the event. On Windows the
+// event follows the mouse release, so it can also land on the node menu that has just opened under the pointer.
+for (const target of [container, menu]) target.addEventListener("contextmenu", (event) => event.preventDefault());
+// Pressing a mouse button on the menu keeps keyboard focus on its current item; clicks still choose items.
+menu.addEventListener("mousedown", (event) => event.preventDefault());
 menu.addEventListener("keydown", (event) => {
   const items = [...menu.children] as HTMLElement[];
   const index = items.indexOf(document.activeElement as HTMLElement);

@@ -7,7 +7,7 @@ import { FlowSession } from "../src/session";
 
 const graph = vi.hoisted(() => ({ cy: undefined as cytoscape.Core | undefined }));
 const host = vi.hoisted(() => ({ checkFlow: vi.fn(), createWebviewPanel: vi.fn(), showErrorMessage: vi.fn(), openWorkingFile: vi.fn() }));
-vi.mock("@flow-compare/core", () => ({ changedSince: async () => new Set<string>(), checkFlow: host.checkFlow, repoDirectory: () => "." }));
+vi.mock("@flow-compare/core", () => ({ changedSince: async () => new Set<string>(), checkFlow: host.checkFlow, repoDirectory: () => ".", topLevel: async () => "." }));
 vi.mock("../src/diff", async (importOriginal) => ({ ...await importOriginal<object>(), openWorkingFile: host.openWorkingFile }));
 vi.mock("vscode", () => ({
   commands: { executeCommand: vi.fn() },
@@ -54,10 +54,22 @@ class Element {
   private text = "";
   private readonly listeners = new Map<string, ((event: object) => void)[]>();
   get textContent() { return this.text + this.children.map((child) => child.textContent).join(""); }
-  set textContent(text: string) { this.text = text; this.children = []; }
+  set textContent(text: string) { this.text = text; this.detach(); }
   get firstElementChild() { return this.children[0] ?? null; }
-  replaceChildren(...children: Element[]) { this.text = ""; this.children = children; }
+  replaceChildren(...children: Element[]) { this.text = ""; this.detach(); this.children = children; }
   appendChild(child: Element) { this.children.push(child); }
+  // As in a browser, removed elements are disconnected and a removed focused element loses focus.
+  private detach() {
+    for (const child of this.children) {
+      if (child.contains(page.activeElement)) page.activeElement = undefined;
+      child.disconnect();
+    }
+    this.children = [];
+  }
+  private disconnect(): void {
+    this.isConnected = false;
+    this.children.forEach((child) => child.disconnect());
+  }
   append(..._children: unknown[]) {}
   setAttribute() {}
   contains(other: unknown): boolean { return other === this || this.children.some((child) => child.contains(other)); }
@@ -225,6 +237,35 @@ it("keeps an open menu current, closes it on another flow revision and supports 
   render({ data: { ...state, flowRevision: 2 } });
   expect(menu.hidden).toBe(true);
   expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "review" }));
+});
+
+it("keeps keyboard focus in an open menu and returns it to the new Actions button after a same-revision render", async () => {
+  const { details, menu, render, state } = await setup();
+  const selected = { ...state, selectedNode: "first" };
+  render({ data: selected });
+  details.children.find((child) => child.textContent === "Actions…")!.focus();
+  details.children.find((child) => child.textContent === "Actions…")!.dispatch("click");
+  menu.dispatch("keydown", { key: "ArrowDown" });
+  expect(page.activeElement?.textContent).toBe("Open Diff");
+
+  render({ data: { ...selected, nodes: [{ ...state.nodes[0], localChanges: true }, state.nodes[1]] } });
+  expect(page.activeElement).toBe(menu.children[1]);
+  menu.dispatch("keydown", { key: "ArrowDown" });
+  expect(page.activeElement?.textContent).toBe("Open File");
+  menu.dispatch("keydown", { key: "Escape" });
+  expect(menu.hidden).toBe(true);
+  const actions = details.children.find((child) => child.textContent === "Actions…")!;
+  expect(actions.isConnected).toBe(true);
+  expect(page.activeElement).toBe(actions);
+});
+
+it("keeps an Actions button that had focus focused after a render", async () => {
+  const { details, render, state } = await setup();
+  const selected = { ...state, selectedNode: "first" };
+  render({ data: selected });
+  details.children.find((child) => child.textContent === "Actions…")!.focus();
+  render({ data: { ...selected, nodes: [{ ...state.nodes[0], localChanges: true }, state.nodes[1]] } });
+  expect(page.activeElement).toBe(details.children.find((child) => child.textContent === "Actions…"));
 });
 
 it("rejects menu actions from an earlier flow revision, then applies fresh ones", async () => {

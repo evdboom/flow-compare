@@ -67,7 +67,7 @@ export async function changedSince(cwd: string, sha: string, paths: string[]): P
   }
   // Without optional locks git does not rewrite the index, so file watchers that trigger this call do not trigger themselves.
   const output = await Promise.all(batches.flatMap((specs) => [
-    git(cwd, ["--no-optional-locks", "diff", "--name-only", "--no-renames", "-z", sha, "--", ...specs]),
+    git(cwd, ["--no-optional-locks", "diff", "--name-only", "--no-renames", "--no-relative", "-z", sha, "--", ...specs]),
     git(cwd, ["--no-optional-locks", "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ...specs]),
   ]));
   return new Set(output.join("").split("\0").filter((path) => path.length > 0));

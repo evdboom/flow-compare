@@ -19,6 +19,7 @@ let localSelection = false;
 let hovered: cytoscape.SingularElementArgument | undefined;
 let pendingMenu: string | undefined;
 let menuTarget: { id: string; flowRevision: number; x: number; y: number; returnFocus?: HTMLElement } | undefined;
+let actionsButton: HTMLElement | undefined;
 const interactive = "node[label], edge";
 const graphHelp = $("details").textContent;
 const menu = $("menu");
@@ -179,6 +180,9 @@ function showNode(id: string, selected: boolean): void {
   const node = state?.nodes.find((n) => n.id === id);
   if (!node || !state) return;
   const details = $("details");
+  const previousActions = actionsButton;
+  const actionsFocused = previousActions !== undefined && document.activeElement === previousActions;
+  actionsButton = undefined;
   details.replaceChildren();
   const add = (tag: string, text: string, className?: string) => {
     const el = document.createElement(tag);
@@ -197,6 +201,10 @@ function showNode(id: string, selected: boolean): void {
       const rect = actions.getBoundingClientRect();
       openMenu(id, rect.left, rect.bottom);
     });
+    // Rendering replaces the button; carry its focus and the menu's return target over to the new one.
+    actionsButton = actions;
+    if (menuTarget && menuTarget.returnFocus === previousActions) menuTarget.returnFocus = actions;
+    if (actionsFocused) actions.focus();
   }
   if (node.localChanges) add("p", localChangesText, "local");
   if (node.classification) add("p", `Classification: ${classificationLabels[node.classification]}`);
@@ -250,11 +258,14 @@ function buildMenu(): void {
     });
     return button;
   };
+  // Rebuilding removes the focused item; keep keyboard focus on the same position.
+  const focused = [...menu.children].indexOf(document.activeElement as Element);
   menu.replaceChildren(
     item(reviewed ? "Clear Review" : "Mark Reviewed", { type: "review", id: node.id, tourId, reviewed: !reviewed, flowRevision: target.flowRevision }),
     item("Open Diff", { type: "open", id: node.id, tourId }),
     item("Open File", { type: "openFile", id: node.id, flowRevision: target.flowRevision }),
   );
+  if (focused >= 0) (menu.children[focused] as HTMLElement).focus();
   menu.hidden = false;
   // Keep the whole menu inside the webview, excluding scrollbars, when opened near the right or bottom edge.
   const { clientWidth, clientHeight } = document.documentElement;

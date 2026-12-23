@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
@@ -309,6 +309,25 @@ async function testLocalChanges(file: string, git: (...args: string[]) => string
     await waitFor(() => changed("logic") || undefined, "the file watcher reports the saved edit");
     git("checkout", "--", "Logic.cs");
     await waitFor(() => !changed("logic") || undefined, "the file watcher reports the reverted edit");
+    session.dispose();
+
+    // A clone path in a subfolder: node files elsewhere in the repository are still compared and watched.
+    mkdirSync(join(dir, "sub"), { recursive: true });
+    const subFile = join(dir, "sub.flow.yaml");
+    writeFileSync(subFile, readFileSync(file, "utf8").replace("path: .", "path: sub"));
+    git("config", "diff.relative", "true");
+    const sub = new FlowSession(new MemoryState());
+    try {
+      await sub.load(subFile);
+      const subChanged = () => graphState(sub)!.nodes.find((n) => n.id === "logic")!.localChanges;
+      assert.equal(subChanged(), false);
+      writeFileSync(join(dir, "Logic.cs"), `${readFileSync(join(dir, "Logic.cs"), "utf8")}outside the clone path\n`);
+      await waitFor(() => subChanged() || undefined, "the top-level watcher reports an edit outside the clone path");
+    } finally {
+      git("config", "--unset", "diff.relative");
+      git("checkout", "--", "Logic.cs");
+      sub.dispose();
+    }
     console.log("Local change tests passed.");
   } finally {
     git("reset", "-q", "--hard", head);

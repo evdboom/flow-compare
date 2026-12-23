@@ -1,6 +1,6 @@
 import { basename, dirname } from "node:path";
 import * as vscode from "vscode";
-import { changedSince, checkFlow, repoDirectory, type ChangedFile, type CheckedFlow, type FlowNode, type Hunk } from "@flow-compare/core";
+import { changedSince, checkFlow, repoDirectory, topLevel, type ChangedFile, type CheckedFlow, type FlowNode, type Hunk } from "@flow-compare/core";
 
 export interface StepPosition {
   tourId: string;
@@ -21,6 +21,7 @@ export class FlowSession implements vscode.Disposable {
   readonly onDidChange = this.changed.event;
   private watcher: vscode.FileSystemWatcher | undefined;
   private repoWatchers: vscode.Disposable[] = [];
+  private watchGeneration = 0;
   private readonly windowFocus: vscode.Disposable;
   private localTimer: ReturnType<typeof setTimeout> | undefined;
   private localRequest = 0;
@@ -49,10 +50,10 @@ export class FlowSession implements vscode.Disposable {
     const tour = this.flow.doc.tours.find((t) => t.id === this.position?.tourId) ?? this.flow.doc.tours[0];
     this.position = tour ? { tourId: tour.id, index: Math.min(this.position?.tourId === tour.id ? this.position.index : 0, tour.steps.length - 1) } : undefined;
     this.watch(this.flow.file);
-    this.watchRepos();
     this.localChanges = new Map();
     await vscode.commands.executeCommand("setContext", "flowCompare.loaded", true);
     this.changed.fire();
+    await this.watchRepos();
     await this.refreshLocalChanges();
   }
 
@@ -205,12 +206,21 @@ export class FlowSession implements vscode.Disposable {
     this.watcher.onDidCreate(reload);
   }
 
-  /** Saves, branch switches, commits and staging all touch files in the clone, including `.git/index`. */
-  private watchRepos(): void {
+  /**
+   * Saves, branch switches, commits and staging all touch files in the clone, including `.git/index`. Node paths are
+   * relative to the git top level, which can be above the configured clone path, so the top level is watched.
+   */
+  private async watchRepos(): Promise<void> {
+    const generation = ++this.watchGeneration;
     this.repoWatchers.forEach((w) => w.dispose());
-    const dirs = new Set(this.flow!.doc.repos.map((repo) => repoDirectory(this.flow!.file, repo)));
-    this.repoWatchers = [...dirs].map((dir) => {
-      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir), "**"));
+    this.repoWatchers = [];
+    const flow = this.flow!;
+    // A clone that is not a git repository has no local changes to report.
+    const roots = await Promise.all(flow.doc.repos.map((repo) => topLevel(repoDirectory(flow.file, repo)).catch(() => undefined)));
+    // A newer load or dispose owns the watchers now.
+    if (generation !== this.watchGeneration) return;
+    this.repoWatchers = [...new Set(roots.filter((root) => root !== undefined))].map((root) => {
+      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), "**"));
       const schedule = () => this.scheduleLocalChanges();
       watcher.onDidChange(schedule);
       watcher.onDidCreate(schedule);
@@ -228,6 +238,7 @@ export class FlowSession implements vscode.Disposable {
   dispose(): void {
     clearTimeout(this.localTimer);
     this.localRequest++;
+    this.watchGeneration++;
     this.watcher?.dispose();
     this.repoWatchers.forEach((w) => w.dispose());
     this.windowFocus.dispose();

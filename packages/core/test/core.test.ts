@@ -179,7 +179,9 @@ describe("changedSince", () => {
   it("reports node paths changed after the pinned head, staged, unstaged, deleted or untracked", async () => {
     const r = repo();
     for (const path of ["later.txt", "staged.txt", "edited.txt", "deleted.txt", "same.txt", "[ab].txt"]) r.write(`src/${path}`, "pinned\n");
+    r.write("root.txt", "pinned\n");
     const head = r.commit("pinned");
+    r.write("root.txt", "outside the clone path\n");
     r.write("src/later.txt", "later commit\n");
     r.commit("after review");
     r.write("src/staged.txt", "staged\n");
@@ -188,12 +190,14 @@ describe("changedSince", () => {
     rmSync(join(r.dir, "src/deleted.txt"));
     r.write("src/untracked.txt", "new\n");
     r.write("src/a.txt", "matches the glob, not the literal path\n");
-    const paths = ["later.txt", "staged.txt", "edited.txt", "deleted.txt", "same.txt", "untracked.txt", "[ab].txt"].map((p) => `src/${p}`);
+    // A user's diff.relative setting must not make names relative to the clone path.
+    r.run("config", "diff.relative", "true");
+    const paths = ["later.txt", "staged.txt", "edited.txt", "deleted.txt", "same.txt", "untracked.txt", "[ab].txt"].map((p) => `src/${p}`).concat("root.txt");
 
     // Paths stay relative to the top level when the clone path points at a subfolder.
     const changed = await changedSince(join(r.dir, "src"), head, paths);
 
-    expect([...changed].sort()).toEqual(["src/deleted.txt", "src/edited.txt", "src/later.txt", "src/staged.txt", "src/untracked.txt"]);
+    expect([...changed].sort()).toEqual(["root.txt", "src/deleted.txt", "src/edited.txt", "src/later.txt", "src/staged.txt", "src/untracked.txt"]);
     expect(r.run("status", "--porcelain", "--", "src/staged.txt")).toBe("M  src/staged.txt");
     await expect(changedSince(r.dir, head, [])).resolves.toEqual(new Set());
     await expect(changedSince(r.dir, "--output=x", paths)).rejects.toThrow("Invalid git ref");

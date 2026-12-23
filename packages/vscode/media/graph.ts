@@ -17,6 +17,7 @@ let selectedTour = "";
 let followedTour: string | undefined;
 let localSelection = false;
 let hovered: cytoscape.SingularElementArgument | undefined;
+let pendingReview: Extract<GraphMessage, { type: "toggleReview" }> | undefined;
 const interactive = "node[label], edge";
 const graphHelp = $("details").textContent;
 
@@ -220,8 +221,16 @@ cy.on("tap", (event) => {
 cy.on("dbltap", "node[label]", (event) => {
   vscodeApi.postMessage({ type: "open", id: event.target.id(), tourId: selectedTour || undefined });
 });
+cy.on("cxttapstart", (event) => {
+  const node = interactiveTarget(event.target);
+  pendingReview = state && node?.isNode()
+    ? { type: "toggleReview", id: node.id(), tourId: selectedTour || undefined, flowRevision: state.flowRevision }
+    : undefined;
+});
 cy.on("cxttap", "node[label]", (event) => {
-  vscodeApi.postMessage({ type: "toggleReview", id: event.target.id(), tourId: selectedTour || undefined });
+  const review = pendingReview;
+  pendingReview = undefined;
+  if (review && review.id === event.target.id()) vscodeApi.postMessage(review);
 });
 cy.on("mousemove", (event) => hoverElement(interactiveTarget(event.target)));
 cy.on("mouseout", (event) => {

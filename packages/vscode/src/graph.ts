@@ -5,6 +5,7 @@ import { graphLayout } from "./diff";
 import type { FlowSession, ReviewState } from "./session";
 
 export interface GraphState {
+  flowRevision: number;
   title: string;
   multiRepo: boolean;
   nodes: { id: string; repo: string; label: string; file: string; remark: string; classification?: NodeClassification; reviewStates: Record<string, ReviewState>; reviewedIn: string[] }[];
@@ -15,13 +16,18 @@ export interface GraphState {
   focusSelection?: boolean;
 }
 
-export type GraphMessage = { type: "ready" } | { type: "select" | "open" | "toggleReview"; id: string; tourId?: string } | { type: "width"; width: number };
+export type GraphMessage =
+  | { type: "ready" }
+  | { type: "select" | "open"; id: string; tourId?: string }
+  | { type: "toggleReview"; id: string; tourId?: string; flowRevision: number }
+  | { type: "width"; width: number };
 
 export function graphState(session: FlowSession): GraphState | undefined {
   const flow = session.flow;
   if (!flow) return undefined;
   const { doc } = flow;
   return {
+    flowRevision: session.flowRevision,
     title: doc.title,
     multiRepo: doc.repos.length > 1,
     nodes: doc.nodes.map((n) => {
@@ -106,6 +112,9 @@ export class GraphPanel implements vscode.Disposable {
       }
       else if (message.type === "toggleReview" && typeof message.id === "string") {
         try {
+          if (message.flowRevision !== this.session.flowRevision) {
+            throw new Error("The flow changed before the review was applied. Right-click the node again.");
+          }
           const node = this.session.node(message.id);
           if (!node) throw new Error("The node is no longer in the loaded flow.");
           const tour = this.session.flow?.doc.tours.find((t) => t.id === message.tourId);

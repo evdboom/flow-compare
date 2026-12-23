@@ -1,8 +1,30 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type cytoscape from "cytoscape";
-import type { GraphState } from "../src/graph";
+import type { CheckedFlow } from "@flow-compare/core";
+import { Uri } from "vscode";
+import { GraphPanel, type GraphMessage, type GraphState } from "../src/graph";
+import { FlowSession } from "../src/session";
 
 const graph = vi.hoisted(() => ({ cy: undefined as cytoscape.Core | undefined }));
+const host = vi.hoisted(() => ({ checkFlow: vi.fn(), createWebviewPanel: vi.fn(), showErrorMessage: vi.fn() }));
+vi.mock("@flow-compare/core", () => ({ checkFlow: host.checkFlow, repoDirectory: () => "." }));
+vi.mock("vscode", () => ({
+  commands: { executeCommand: vi.fn() },
+  EventEmitter: class<T> {
+    private listeners = new Set<(value: T) => void>();
+    event = (listener: (value: T) => void) => {
+      this.listeners.add(listener);
+      return { dispose: () => this.listeners.delete(listener) };
+    };
+    fire(value: T) { this.listeners.forEach((listener) => listener(value)); }
+    dispose() { this.listeners.clear(); }
+  },
+  RelativePattern: class {},
+  Uri: { file: (fsPath: string) => ({ fsPath }), joinPath: vi.fn() },
+  ViewColumn: { Active: 1 },
+  window: { createWebviewPanel: host.createWebviewPanel, showErrorMessage: host.showErrorMessage },
+  workspace: { createFileSystemWatcher: () => ({ onDidChange() {}, onDidCreate() {}, dispose() {} }) },
+}));
 vi.mock("cytoscape", async (importOriginal) => {
   const actual = await importOriginal<{ default: typeof cytoscape }>();
   const create = Object.assign((options: cytoscape.CytoscapeOptions) => {
@@ -40,7 +62,7 @@ async function setup() {
   const elements = new Map(["graph", "title", "tour", "details", "layout"].map((id) => [id, new Element()]));
   const details = elements.get("details")!;
   details.textContent = "Graph help";
-  const postMessage = vi.fn();
+  const postMessage = vi.fn<(message: GraphMessage) => void>();
   let render: ((event: { data: GraphState }) => void) | undefined;
   vi.stubGlobal("document", { body: {}, getElementById: (id: string) => elements.get(id), createElement: () => new Element() });
   vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "#888" }));
@@ -51,6 +73,7 @@ async function setup() {
   await import("../media/graph.js");
   expect(postMessage).toHaveBeenCalledWith({ type: "width", width: 900 });
   const state: GraphState = {
+    flowRevision: 1,
     title: "Review",
     multiRepo: true,
     nodes: ["first", "second"].map((id) => ({ id, repo: id, label: id, file: `${id}.ts`, remark: `${id} details`, reviewStates: { "": "Not reviewed" }, reviewedIn: [] })),
@@ -59,6 +82,21 @@ async function setup() {
   };
   render!({ data: state });
   return { cy: graph.cy!, details, postMessage, render: render!, state };
+}
+
+function flowFixture(file: string): CheckedFlow {
+  const node = { id: "shared", repo: "app", file: `${file}.ts`, remark: "Change" };
+  return {
+    file,
+    doc: {
+      version: 1, title: file, status: "curated",
+      repos: [{ id: "app", path: ".", base: "main", head: "feature", baseSha: "a".repeat(40), headSha: "b".repeat(40) }],
+      nodes: [node], edges: [], ignored: [],
+      tours: [{ id: "review", title: "Review tour", steps: [node.id] }],
+    },
+    changes: new Map([["app", [{ path: node.file, status: "added", binary: false, hunks: [] }]]]),
+    issues: [],
+  };
 }
 
 it("selects on tap, opens only on double-tap, and keeps selected node details across edge hover", async () => {
@@ -90,8 +128,8 @@ it("right-clicks toggle only nodes in the displayed review scope without changin
   const { cy, postMessage, render, state } = await setup();
   render({ data: { ...state, selectedNode: "first" } });
   postMessage.mockClear();
-  cy.getElementById("second").emit("cxttap");
-  expect(postMessage).toHaveBeenLastCalledWith({ type: "toggleReview", id: "second", tourId: undefined });
+  cy.getElementById("second").emit("cxttapstart cxttap");
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "toggleReview", id: "second", tourId: undefined, flowRevision: state.flowRevision });
 
   render({
     data: {
@@ -101,15 +139,81 @@ it("right-clicks toggle only nodes in the displayed review scope without changin
       current: { tourId: "review", index: 0 },
     },
   });
-  cy.getElementById("second").emit("cxttap");
-  cy.getElementById("repo:first").emit("cxttap");
-  cy.edges().emit("cxttap");
-  cy.emit("cxttap");
+  cy.getElementById("second").emit("cxttapstart cxttap");
+  cy.getElementById("repo:first").emit("cxttapstart cxttap");
+  cy.edges().emit("cxttapstart cxttap");
+  cy.emit("cxttapstart cxttap");
   expect(postMessage.mock.calls).toEqual([
-    [{ type: "toggleReview", id: "second", tourId: undefined }],
-    [{ type: "toggleReview", id: "second", tourId: "review" }],
+    [{ type: "toggleReview", id: "second", tourId: undefined, flowRevision: state.flowRevision }],
+    [{ type: "toggleReview", id: "second", tourId: "review", flowRevision: state.flowRevision }],
   ]);
   expect(cy.elements(".selected").map((node) => node.id())).toEqual(["first"]);
+});
+
+it("rejects queued review clicks after a flow switch or reload, then accepts a fresh click", async () => {
+  const { cy, postMessage, render } = await setup();
+  const sent = vi.fn<(state: GraphState) => void>();
+  let receive: (message: GraphMessage) => Promise<void>;
+  host.createWebviewPanel.mockReturnValue({
+    webview: {
+      asWebviewUri: () => "graph.js",
+      onDidReceiveMessage: (listener: typeof receive) => { receive = listener; },
+      postMessage: sent,
+    },
+    onDidDispose() {},
+    dispose() {},
+  });
+  host.checkFlow.mockImplementation(async (file: string) => flowFixture(file));
+  const values = new Map<string, unknown>();
+  function get<T>(key: string): T | undefined;
+  function get<T>(key: string, fallback: T): T;
+  function get<T>(key: string, fallback?: T): T | undefined {
+    return (values.get(key) as T | undefined) ?? fallback;
+  }
+  const session = new FlowSession({
+    get,
+    keys: () => [...values.keys()],
+    update: async (key, value) => { values.set(key, value); },
+  });
+  const panel = new GraphPanel(Uri.file("."), session, vi.fn());
+  const nodeId = "shared";
+  const review = () => session.reviewState(session.node(nodeId)!, "review");
+  const renderLatest = () => render({ data: sent.mock.lastCall![0] });
+  const deliverClick = () => receive(postMessage.mock.lastCall![0]);
+  try {
+    await session.load("first.flow.yaml");
+    panel.show();
+    await receive!({ type: "ready" });
+    renderLatest();
+    cy.getElementById(nodeId).emit("cxttapstart cxttap");
+
+    await session.load("second.flow.yaml");
+    await deliverClick();
+    expect(review()).toBe("Not reviewed");
+    expect(host.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining("Right-click the node again"));
+
+    renderLatest();
+    const node = cy.getElementById(nodeId);
+    node.emit("cxttapstart");
+    await session.reload();
+    renderLatest();
+    postMessage.mockClear();
+    node.emit("cxttap");
+    await deliverClick();
+    expect(review()).toBe("Not reviewed");
+    expect(values.size).toBe(0);
+    expect(host.showErrorMessage).toHaveBeenCalledTimes(2);
+
+    node.emit("cxttapstart cxttap");
+    await deliverClick();
+    expect(sent.mock.lastCall![0].nodes[0].reviewStates.review).toBe("Reviewed here");
+    node.emit("cxttapstart cxttap");
+    await deliverClick();
+    expect(sent.mock.lastCall![0].nodes[0].reviewStates.review).toBe("Not reviewed");
+  } finally {
+    panel.dispose();
+    session.dispose();
+  }
 });
 
 it("clears selection on a repository group and previews edges and nodes until the pointer leaves", async () => {

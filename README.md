@@ -173,6 +173,8 @@ Existing checkmarks without tour attribution appear as **Reviewed elsewhere**, w
 
 Right-click a graph node to mark it reviewed or clear its review without opening its diff. The action applies to the selected tour if the node is part of it, and outside tours otherwise (including in **All nodes**). A checkmark and solid review border mean reviewed in that scope; a history arrow and dashed border mean reviewed elsewhere. Clearing a review leaves reviews in other scopes intact. Selection overrides the border with the theme's focus color; the review marker remains visible. The node details show the status and review origins.
 
+If the flow switches or reloads during a right-click, right-click the node again in the updated graph.
+
 ## CLI reference
 
 ```text

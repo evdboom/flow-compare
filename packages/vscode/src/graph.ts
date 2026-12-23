@@ -1,14 +1,14 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import type { NodeClassification } from "@flow-compare/core";
-import { graphLayout } from "./diff";
+import { graphLayout, openWorkingFile } from "./diff";
 import type { FlowSession, ReviewState } from "./session";
 
 export interface GraphState {
   flowRevision: number;
   title: string;
   multiRepo: boolean;
-  nodes: { id: string; repo: string; label: string; file: string; remark: string; classification?: NodeClassification; reviewStates: Record<string, ReviewState>; reviewedIn: string[] }[];
+  nodes: { id: string; repo: string; label: string; file: string; remark: string; classification?: NodeClassification; reviewStates: Record<string, ReviewState>; reviewedIn: string[]; localChanges: boolean }[];
   edges: { from: string; to: string; kind: string; remark: string }[];
   tours: { id: string; title: string; steps: string[] }[];
   current?: { tourId: string; index: number };
@@ -19,7 +19,8 @@ export interface GraphState {
 export type GraphMessage =
   | { type: "ready" }
   | { type: "select" | "open"; id: string; tourId?: string }
-  | { type: "toggleReview"; id: string; tourId?: string; flowRevision: number }
+  | { type: "review"; id: string; tourId?: string; reviewed: boolean; flowRevision: number }
+  | { type: "openFile"; id: string; flowRevision: number }
   | { type: "width"; width: number };
 
 export function graphState(session: FlowSession): GraphState | undefined {
@@ -45,6 +46,7 @@ export function graphState(session: FlowSession): GraphState | undefined {
         classification: n.classification,
         reviewStates,
         reviewedIn: session.reviewedIn(n),
+        localChanges: session.hasLocalChanges(n),
       };
     }),
     edges: doc.edges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, remark: e.remark })),
@@ -96,10 +98,16 @@ export class GraphPanel implements vscode.Disposable {
   #details .file { opacity: .7; word-break: break-all; }
   #details .edge { margin-top: 8px; }
   #details .kind { font-style: italic; opacity: .8; }
+  #details .local { color: var(--vscode-gitDecoration-modifiedResourceForeground); }
+  [hidden] { display: none !important; }
+  #menu { position: fixed; z-index: 10; min-width: 160px; padding: 4px 0; background: var(--vscode-menu-background); color: var(--vscode-menu-foreground); border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border)); box-shadow: 0 2px 8px var(--vscode-widget-shadow); }
+  #menu button { display: block; width: 100%; padding: 4px 16px; text-align: left; background: none; border: none; color: inherit; font: inherit; cursor: pointer; }
+  #menu button:hover, #menu button:focus { background: var(--vscode-menu-selectionBackground); color: var(--vscode-menu-selectionForeground); outline: none; }
 </style></head>
 <body>
-<header><h1 id="title"></h1><span class="legend">★ Core change</span><select id="tour"></select><button id="layout" title="Toggle layout direction">⇅</button></header>
-<main><div id="graph"></div><div id="details">Click a node or edge to select it. Double-click a node to open its diff. Right-click a node to mark or clear its review. Click elsewhere in the graph to clear the selection, then hover a node or edge to preview its details.</div></main>
+<header><h1 id="title"></h1><span class="legend">★ Core change · ✎ Changed locally</span><select id="tour"></select><button id="layout" title="Toggle layout direction">⇅</button></header>
+<main><div id="graph"></div><div id="details">Click a node or edge to select it. Double-click a node to open its diff. Right-click a node for review and file actions. Click elsewhere in the graph to clear the selection, then hover a node or edge to preview its details.</div></main>
+<div id="menu" role="menu" hidden></div>
 <script nonce="${nonce}" src="${script}"></script>
 </body></html>`;
     this.panel.webview.onDidReceiveMessage(async (message: GraphMessage) => {
@@ -110,16 +118,18 @@ export class GraphPanel implements vscode.Disposable {
       else if ((message.type === "select" || message.type === "open") && typeof message.id === "string" && this.session.node(message.id)) {
         this.select(message.id, message.tourId, message.type === "open");
       }
-      else if (message.type === "toggleReview" && typeof message.id === "string") {
+      else if ((message.type === "review" || message.type === "openFile") && typeof message.id === "string") {
         try {
+          // A menu opened before a reload or flow switch may refer to a node that now means something else.
           if (message.flowRevision !== this.session.flowRevision) {
-            throw new Error("The flow changed before the review was applied. Right-click the node again.");
+            throw new Error("The flow changed before the action was applied. Open the node's menu again.");
           }
           const node = this.session.node(message.id);
           if (!node) throw new Error("The node is no longer in the loaded flow.");
+          if (message.type === "openFile") return await openWorkingFile(this.session, node);
           const tour = this.session.flow?.doc.tours.find((t) => t.id === message.tourId);
           const tourId = tour && !tour.steps.includes(node.id) ? undefined : message.tourId;
-          await this.session.toggleReviewed(node, tourId);
+          await this.session.setReviewed(node, message.reviewed === true, tourId);
         } catch (error) {
           void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
         }

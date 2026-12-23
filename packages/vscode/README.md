@@ -17,7 +17,9 @@ The optional node field is `classification: core`, `supporting` or `context`. No
 
 ## Track review progress
 
-Each step shows **Not reviewed**, **Reviewed here** or **Reviewed elsewhere**. Use **Mark Reviewed Here** or **Clear Review Here** on the step's inline action or right-click menu. Hover it to see where matching changes were reviewed.
+Each step shows **Not reviewed**, **Reviewed here** or **Reviewed elsewhere**. Use **Mark Reviewed Here** or **Clear Review Here** on the step's inline action or right-click menu, or right-click a node in the graph. Hover it to see where matching changes were reviewed.
+
+The right-click menus in the list and graph also offer **Open Diff** and **Open File**. **Open File** opens the current file from your local clone, so you can edit while reviewing. **Changed locally** (✎ in the graph) marks files that differ from the flow's head commit, including later commits and uncommitted or untracked changes; unsaved editor changes count once saved.
 
 Progress is specific to the tour. Reviewing a shared node in one tour does not complete it in another. State is stored in the workspace without editing your flow document or source files, and changed hunks invalidate the matching review.
 

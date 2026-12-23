@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
-import { checkFlow, collectChanges, createDraftFlow, loadFlow, validateFlow, type ChangedFile, type FlowDocument } from "../src";
+import { changedSince, checkFlow, collectChanges, createDraftFlow, loadFlow, validateFlow, type ChangedFile, type FlowDocument, workingTopLevel } from "../src";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -172,6 +172,67 @@ describe("collectChanges", () => {
 
     expect(r.run("merge-base", base, head)).toBe(base);
     await expect(collectChanges(r.dir, base, head)).rejects.toThrow(`No changes to collect between '${base}' and '${head}'`);
+  });
+});
+
+describe("changedSince", () => {
+  it("reports node paths changed after the pinned head, staged, unstaged, deleted or untracked", async () => {
+    const r = repo();
+    for (const path of ["later.txt", "staged.txt", "edited.txt", "deleted.txt", "same.txt", "[ab].txt"]) r.write(`src/${path}`, "pinned\n");
+    r.write("root.txt", "pinned\n");
+    const head = r.commit("pinned");
+    r.write("root.txt", "outside the clone path\n");
+    r.write("src/later.txt", "later commit\n");
+    r.commit("after review");
+    r.write("src/staged.txt", "staged\n");
+    r.run("add", "src/staged.txt");
+    r.write("src/edited.txt", "unsaved in git\n");
+    rmSync(join(r.dir, "src/deleted.txt"));
+    r.write("src/untracked.txt", "new\n");
+    r.write("src/a.txt", "matches the glob, not the literal path\n");
+    // A user's diff.relative setting must not make names relative to the clone path.
+    r.run("config", "diff.relative", "true");
+    const paths = ["later.txt", "staged.txt", "edited.txt", "deleted.txt", "same.txt", "untracked.txt", "[ab].txt"].map((p) => `src/${p}`).concat("root.txt");
+
+    // Paths stay relative to the top level when the clone path points at a subfolder.
+    const changed = await changedSince(join(r.dir, "src"), head, paths);
+
+    expect([...changed].sort()).toEqual(["root.txt", "src/deleted.txt", "src/edited.txt", "src/later.txt", "src/staged.txt", "src/untracked.txt"]);
+    expect(r.run("status", "--porcelain", "--", "src/staged.txt")).toBe("M  src/staged.txt");
+    await expect(changedSince(r.dir, head, [])).resolves.toEqual(new Set());
+    await expect(changedSince(r.dir, "--output=x", paths)).rejects.toThrow("Invalid git ref");
+  });
+
+  it("checks large path lists in several git calls", async () => {
+    const r = repo();
+    r.write("first.txt", "pinned\n");
+    r.write("last.txt", "pinned\n");
+    const head = r.commit("pinned");
+    r.write("first.txt", "edited\n");
+    r.write("last.txt", "edited\n");
+    // 400 paths of about 100 characters exceed one 16K-character batch.
+    const missing = Array.from({ length: 400 }, (_, i) => `${"deep/".repeat(18)}${i}.txt`);
+
+    const changed = await changedSince(r.dir, head, ["first.txt", ...missing, "last.txt"]);
+
+    expect([...changed].sort()).toEqual(["first.txt", "last.txt"]);
+  });
+});
+
+describe("workingTopLevel", () => {
+  it("resolves the top level from a subfolder, keeping the spelling of the given path", async () => {
+    const r = repo();
+    r.write("src/file.txt", "x\n");
+    r.commit("initial");
+    // Git reports the target of a link (a junction on Windows) as the top level; the reviewer's spelling is kept.
+    const dir = `${r.dir}-link`;
+    symlinkSync(r.dir, dir, "junction");
+    try {
+      await expect(workingTopLevel(join(dir, "src"))).resolves.toBe(resolve(dir));
+      await expect(workingTopLevel(dir)).resolves.toBe(resolve(dir));
+    } finally {
+      rmSync(dir);
+    }
   });
 });
 

@@ -5,6 +5,7 @@ import { graphLayout } from "./diff";
 import type { FlowSession, ReviewState } from "./session";
 
 export interface GraphState {
+  flowRevision: number;
   title: string;
   multiRepo: boolean;
   nodes: { id: string; repo: string; label: string; file: string; remark: string; classification?: NodeClassification; reviewStates: Record<string, ReviewState>; reviewedIn: string[] }[];
@@ -15,19 +16,26 @@ export interface GraphState {
   focusSelection?: boolean;
 }
 
-export type GraphMessage = { type: "ready" } | { type: "select" | "open"; id: string; tourId?: string } | { type: "width"; width: number };
+export type GraphMessage =
+  | { type: "ready" }
+  | { type: "select" | "open"; id: string; tourId?: string }
+  | { type: "toggleReview"; id: string; tourId?: string; flowRevision: number }
+  | { type: "width"; width: number };
 
 export function graphState(session: FlowSession): GraphState | undefined {
   const flow = session.flow;
   if (!flow) return undefined;
   const { doc } = flow;
   return {
+    flowRevision: session.flowRevision,
     title: doc.title,
     multiRepo: doc.repos.length > 1,
     nodes: doc.nodes.map((n) => {
       const reviewStates: Record<string, ReviewState> = Object.create(null);
       reviewStates[""] = session.reviewState(n);
-      for (const tour of doc.tours) reviewStates[tour.id] = session.reviewState(n, tour.id);
+      for (const tour of doc.tours) {
+        reviewStates[tour.id] = tour.steps.includes(n.id) ? session.reviewState(n, tour.id) : reviewStates[""];
+      }
       return {
         id: n.id,
         repo: n.repo,
@@ -91,16 +99,30 @@ export class GraphPanel implements vscode.Disposable {
 </style></head>
 <body>
 <header><h1 id="title"></h1><span class="legend">★ Core change</span><select id="tour"></select><button id="layout" title="Toggle layout direction">⇅</button></header>
-<main><div id="graph"></div><div id="details">Click a node or edge to select it. Double-click a node to open its diff. Click elsewhere in the graph to clear the selection, then hover a node or edge to preview its details.</div></main>
+<main><div id="graph"></div><div id="details">Click a node or edge to select it. Double-click a node to open its diff. Right-click a node to mark or clear its review. Click elsewhere in the graph to clear the selection, then hover a node or edge to preview its details.</div></main>
 <script nonce="${nonce}" src="${script}"></script>
 </body></html>`;
-    this.panel.webview.onDidReceiveMessage((message: GraphMessage) => {
+    this.panel.webview.onDidReceiveMessage(async (message: GraphMessage) => {
       if (message.type === "ready") this.post();
       else if (message.type === "width") {
         if (typeof message.width === "number" && message.width > 0) graphLayout.width = message.width;
       }
       else if ((message.type === "select" || message.type === "open") && typeof message.id === "string" && this.session.node(message.id)) {
         this.select(message.id, message.tourId, message.type === "open");
+      }
+      else if (message.type === "toggleReview" && typeof message.id === "string") {
+        try {
+          if (message.flowRevision !== this.session.flowRevision) {
+            throw new Error("The flow changed before the review was applied. Right-click the node again.");
+          }
+          const node = this.session.node(message.id);
+          if (!node) throw new Error("The node is no longer in the loaded flow.");
+          const tour = this.session.flow?.doc.tours.find((t) => t.id === message.tourId);
+          const tourId = tour && !tour.steps.includes(node.id) ? undefined : message.tourId;
+          await this.session.toggleReviewed(node, tourId);
+        } catch (error) {
+          void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+        }
       }
     });
     this.panel.onDidDispose(() => (this.panel = undefined));
